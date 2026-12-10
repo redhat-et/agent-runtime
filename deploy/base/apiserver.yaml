@@ -1,0 +1,95 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-runtime-apiserver
+  namespace: agent-runtime
+  labels:
+    app.kubernetes.io/name: agent-runtime-apiserver
+    app.kubernetes.io/part-of: agent-runtime
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent-runtime-apiserver
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agent-runtime-apiserver
+        app.kubernetes.io/part-of: agent-runtime
+    spec:
+      serviceAccountName: agent-runtime-apiserver
+      automountServiceAccountToken: true
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: apiserver
+          image: localhost/agent-runtime-api:dev
+          imagePullPolicy: IfNotPresent
+          command: ["/usr/local/bin/apiserver"]
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: TMPDIR
+              value: /tmp
+            # The base is auth enabled. Local/demo overlays explicitly opt
+            # into single-user mode instead of relying on a binary default.
+            - name: AGENT_AUTH_DISABLED
+              value: "false"
+            - name: AGENT_NAMESPACE
+              value: ideabot
+            - name: PORT
+              value: "8080"
+            # Probe target for the OpenShell gateway card. The gateway runs in
+            # its own namespace; a plain TCP connect needs no RBAC.
+            - name: OPENSHELL_ADDR
+              value: openshell.openshell.svc.cluster.local:8080
+            - name: OPENSHELL_VERSION
+              value: v0.1.9
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          readinessProbe:
+            httpGet:
+              path: /api/v1/healthz
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /api/v1/healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent-runtime-api
+  namespace: agent-runtime
+  labels:
+    app.kubernetes.io/name: agent-runtime-apiserver
+    app.kubernetes.io/part-of: agent-runtime
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: agent-runtime-apiserver
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

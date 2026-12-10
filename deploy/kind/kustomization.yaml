@@ -1,0 +1,51 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../base
+patches:
+  # kind is the single-user, auth-off development path. The base manifests
+  # default to auth enabled and a ClusterIP console Service, so this overlay
+  # opts into the local NodePort and the fake "local" user.
+  - target:
+      kind: Service
+      name: console
+    patch: |-
+      - op: replace
+        path: /spec/type
+        value: NodePort
+      - op: add
+        path: /spec/ports/0/nodePort
+        value: 30080
+  # The local kind registry is served over plain HTTP and is only routable by
+  # the cluster under its Service name.
+  - target:
+      kind: Deployment
+      name: agent-runtime-apiserver
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: agent-runtime-apiserver
+      spec:
+        template:
+          spec:
+            containers:
+              - name: apiserver
+                env:
+                  - name: AGENT_AUTH_DISABLED
+                    value: "true"
+                  - name: AGENT_DEV_USER
+                    value: local
+                  - name: AGENT_REGISTRY
+                    value: kind-registry.kube-system.svc.cluster.local:5000
+                  - name: AGENT_REGISTRY_INSECURE
+                    value: "true"
+  # Build agents FROM the registry copy, not from the image loaded into kind:
+  # the Kaniko pod cannot see the node's image store.
+  - target:
+      kind: AgentTemplate
+      name: text-lab
+    patch: |-
+      - op: replace
+        path: /spec/image
+        value: kind-registry.kube-system.svc.cluster.local:5000/agent-demo:base

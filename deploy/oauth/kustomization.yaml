@@ -1,0 +1,129 @@
+# GitHub login for the kind deployment.
+#
+# oauth2-proxy sits in front of nginx: the browser talks to the proxy, the
+# proxy completes the GitHub OAuth flow, checks organization membership, and
+# forwards X-Forwarded-User to nginx, which passes it to the API.
+#
+# Create the credentials before applying this overlay:
+#
+#   export GITHUB_CLIENT_ID=...
+#   export GITHUB_CLIENT_SECRET=...
+#   export GITHUB_ORG=your-org
+#   export GITHUB_TOKEN=...   # PAT with read:org, required by the API
+#   ./hack/oauth-secret.sh
+#
+# The GitHub OAuth app callback must be:
+#   http://localhost:8099/oauth2/callback
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../kind
+patches:
+  - target:
+      kind: Deployment
+      name: agent-runtime-apiserver
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: agent-runtime-apiserver
+      spec:
+        template:
+          spec:
+            containers:
+              - name: apiserver
+                env:
+                  - name: AGENT_AUTH_DISABLED
+                    value: "false"
+                  - name: GITHUB_ORG
+                    valueFrom:
+                      secretKeyRef:
+                        name: agent-runtime-oauth
+                        key: org
+                  - name: GITHUB_TOKEN
+                    valueFrom:
+                      secretKeyRef:
+                        name: agent-runtime-oauth
+                        key: github-token
+  - target:
+      kind: Service
+      name: console
+    patch: |-
+      - op: replace
+        path: /spec/ports/0/targetPort
+        value: oauth
+  - target:
+      kind: Deployment
+      name: console
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/-
+        value:
+          name: oauth2-proxy
+          image: quay.io/oauth2-proxy/oauth2-proxy:v7.7.1
+          imagePullPolicy: IfNotPresent
+          args:
+            - --provider=github
+            - --http-address=0.0.0.0:4180
+            - --upstream=http://127.0.0.1:8080/
+            - --reverse-proxy=true
+            - --set-xauthrequest=true
+            - --skip-provider-button=true
+            - --cookie-secure=false
+            - --cookie-samesite=lax
+            # OAUTH2_PROXY_GITHUB_ORG below enforces the organization; the
+            # email-domain filter is deliberately unrestricted.
+            - --email-domain=*
+            - --scope=user:email read:org
+            - --ping-path=/ping
+          env:
+            - name: OAUTH2_PROXY_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: agent-runtime-oauth
+                  key: client-id
+            - name: OAUTH2_PROXY_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: agent-runtime-oauth
+                  key: client-secret
+            - name: OAUTH2_PROXY_COOKIE_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: agent-runtime-oauth
+                  key: cookie-secret
+            - name: OAUTH2_PROXY_GITHUB_ORG
+              valueFrom:
+                secretKeyRef:
+                  name: agent-runtime-oauth
+                  key: org
+            - name: OAUTH2_PROXY_REDIRECT_URL
+              valueFrom:
+                secretKeyRef:
+                  name: agent-runtime-oauth
+                  key: redirect-url
+          ports:
+            - name: oauth
+              containerPort: 4180
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            httpGet:
+              path: /ping
+              port: oauth
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /ping
+              port: oauth
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi

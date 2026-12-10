@@ -1,0 +1,22 @@
+# Cluster OAuth with a GitHub identity provider. Requires cluster-admin.
+# Create the client secret first:
+#   oc -n openshift-config create secret generic github-oauth \
+#     --from-literal=clientSecret=<client-secret>
+#
+# GitHub OAuth app callback:
+#   https://oauth-openshift.apps.<cluster-domain>/oauth2callback/github
+apiVersion: config.openshift.io/v1
+kind: OAuth
+metadata:
+  name: cluster
+spec:
+  identityProviders:
+    - name: github
+      mappingMethod: claim
+      type: GitHub
+      github:
+        clientID: <client-id>
+        clientSecret:
+          name: github-oauth
+        organizations:
+          - your-org

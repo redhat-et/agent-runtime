@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en" class="pf-v6-theme-dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agents · Agent Runtime (POC)</title>
+  <link rel="stylesheet" href="vendor/patternfly.min.css">
+  <link rel="stylesheet" href="styles.css?v=20261209l">
+</head>
+<body>
+  <div class="pf-v6-c-page" id="page">
+
+    <div class="pf-v6-c-skip-to-content">
+      <a class="pf-v6-c-button pf-m-primary" href="#main-content">
+        <span class="pf-v6-c-button__text">Skip to content</span>
+      </a>
+    </div>
+
+    <!-- Masthead: mirrors the console chrome (brand left, utilities right) -->
+    <header class="pf-v6-c-masthead">
+      <div class="pf-v6-c-masthead__main">
+        <span class="pf-v6-c-masthead__toggle">
+          <button class="pf-v6-c-button pf-m-hamburger pf-m-plain" type="button"
+                  id="nav-toggle" aria-label="Global navigation" aria-expanded="true">
+            <span class="pf-v6-c-button__icon">
+              <svg viewBox="0 0 10 10" class="pf-v6-c-button--hamburger-icon pf-v6-svg"
+                   width="1em" height="1em" aria-hidden="true">
+                <path class="pf-v6-c-button--hamburger-icon--top" d="M1,1 L9,1"></path>
+                <path class="pf-v6-c-button--hamburger-icon--middle" d="M1,5 L9,5"></path>
+                <path class="pf-v6-c-button--hamburger-icon--arrow" d="M1,5 L1,5 L1,5"></path>
+                <path class="pf-v6-c-button--hamburger-icon--bottom" d="M9,9 L1,9"></path>
+              </svg>
+            </span>
+          </button>
+        </span>
+        <div class="pf-v6-c-masthead__brand">
+          <a class="pf-v6-c-masthead__logo console-brand" href="#" aria-label="Agent Runtime home">
+            <span class="console-brand__mark" id="brand-mark"></span>
+            <span class="console-brand__text">
+              <span class="console-brand__title">Agent Runtime</span>
+            </span>
+          </a>
+        </div>
+      </div>
+
+      <div class="pf-v6-c-masthead__content">
+        <div class="pf-v6-c-toolbar pf-m-static">
+          <div class="pf-v6-c-toolbar__content">
+            <div class="pf-v6-c-toolbar__content-section">
+              <div class="pf-v6-c-toolbar__group pf-m-align-end pf-m-spacer-none pf-m-action-group-plain"
+                   id="masthead-utils"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Left navigation -->
+    <div class="pf-v6-c-page__sidebar" id="sidebar">
+      <div class="pf-v6-c-page__sidebar-main">
+        <div class="pf-v6-c-page__sidebar-body">
+          <nav class="pf-v6-c-nav" aria-label="Global" id="nav"></nav>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main content -->
+    <div class="pf-v6-c-page__main-container">
+      <main class="pf-v6-c-page__main" id="main-content" tabindex="-1">
+        <section class="pf-v6-c-page__main-section console-project-bar">
+          <div class="pf-v6-c-page__main-body" id="project-bar"></div>
+        </section>
+
+        <section class="pf-v6-c-page__main-section console-content">
+          <div class="pf-v6-c-page__main-body">
+            <div class="console-page-head" id="page-head"></div>
+            <div id="tab-body"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div id="overlay-root"></div>
+  <div id="floating-root"></div>
+
+  <script src="icons.js?v=20261209l"></script>
+  <script src="app.js?v=20261210a"></script>
+</body>
+</html>

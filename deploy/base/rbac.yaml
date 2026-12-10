@@ -1,0 +1,279 @@
+# RBAC for a multi-tenant deployment.
+#
+# The catalog (AgentTemplate, SandboxPolicy) is cluster-scoped and installed by
+# the deployer. Agent workloads stay namespaced: each signed-in GitHub user gets
+# their own namespace, and the API binds a per-namespace Role to that user.
+#
+# The API service account can create namespaces and RoleBindings, but it can
+# only bind the ClusterRoles named below (`bind` with resourceNames). That is
+# the standard way to let a controller grant a fixed permission set without
+# making it cluster-admin.
+---
+# Read the shared, cluster-scoped catalog and policy documents.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: agent-runtime-catalog-reader
+  labels:
+    app.kubernetes.io/part-of: agent-runtime
+rules:
+  - apiGroups: ["agents.openshell.io"]
+    resources: ["agenttemplates", "sandboxpolicies"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: agent-runtime-catalog-reader-apiserver
+  labels:
+    app.kubernetes.io/part-of: agent-runtime
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-runtime-catalog-reader
+subjects:
+  - kind: ServiceAccount
+    name: agent-runtime-apiserver
+    namespace: agent-runtime
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: agent-runtime-catalog-reader-controller
+  labels:
+    app.kubernetes.io/part-of: agent-runtime
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-runtime-catalog-reader
+subjects:
+  - kind: ServiceAccount
+    name: agent-runtime-controller
+    namespace: agent-runtime
+---
+# Every signed-in user can read the cluster-scoped catalog with kubectl. The
+# catalog is read-only and is already shown in the console; granting it to the
+# authenticated group avoids letting the API mint arbitrary ClusterRoleBindings.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: agent-runtime-catalog-reader-authenticated
+  labels:
+    app.kubernetes.io/part-of: agent-runtime
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-runtime-catalog-reader
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: system:authenticated
+---
+# Per-namespace permissions for the API. A RoleBinding in each user namespace
+# points at this ClusterRole.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: agent-runtime-apiserver-namespace
+  labels:
+    app.kubernetes.io/name: agent-runtime-apiserver
+    app.kubernetes.io/part-of: agent-runtime
+rules:
+  # Full update is needed for lifecycle and metadata changes; the image guard
+  # ValidatingAdmissionPolicy is the spec.image control.
+  - apiGroups: ["agents.openshell.io"]
+    resources: ["agents"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # Status is controller-owned; the API only reports it.
+  - apiGroups: ["agents.openshell.io"]
+    resources: ["agents/status"]
+    verbs: ["get"]
+  # The activity feed is built from namespace Events.
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["get", "list", "watch"]
+---
+# Permissions the namespace owner (and anyone they invite) receives. This is
+# plain Kubernetes RBAC, so `oc`/`kubectl` works once the cluster maps GitHub
+# identities to Kubernetes users (OpenShift GitHub identity provider).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: agent-runtime-user
+  labels:
+    app.kubernetes.io/part-of: agent-runtime
+rules:
+  # Full update is needed for lifecycle and metadata changes; the image guard
+  # ValidatingAdmissionPolicy is the spec.image control.
+  - apiGroups: ["agents.openshell.io"]
+    resources: ["agents"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["agents.openshell.io"]
+    resources: ["agents/status"]
+    verbs: ["get"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "services", "events"]
+    verbs: ["get", "list", "watch"]
+---
+# Builder permissions, bound per namespace to the pipeline service account.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: agent-runtime-builder
+  labels:
+    app.kubernetes.io/part-of: agent-runtime
+rules:
+  - apiGroups: ["agents.openshell.io"]
+    resources: ["agents"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods", "services"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+---
+# The controller watches Agents in every user namespace and owns their
+# Deployments, Services and NetworkPolicies.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: agent-runtime-controller
+  labels:
+    app.kubernetes.io/name: agent-runtime-controller
+    app.kubernetes.io/part-of: agent-runtime
+rules:
+  - apiGroups: ["agents.openshell.io"]
+    resources: ["agents"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+  # Owned Deployments/Services/NetworkPolicies use blockOwnerDeletion, which
+  # requires the controller to be allowed to update the owner's finalizers.
+  - apiGroups: ["agents.openshell.io"]
+    resources: ["agents/finalizers"]
+    verbs: ["update", "patch"]
+  - apiGroups: ["agents.openshell.io"]
+    resources: ["agents/status"]
+    verbs: ["get", "update", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: agent-runtime-controller
+  labels:
+    app.kubernetes.io/name: agent-runtime-controller
+    app.kubernetes.io/part-of: agent-runtime
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-runtime-controller
+subjects:
+  - kind: ServiceAccount
+    name: agent-runtime-controller
+    namespace: agent-runtime
+---
+# Namespace provisioning and access grants. The API may only bind the named
+# ClusterRoles; it cannot create or bind arbitrary roles. Namespace and
+# RoleBinding mutation is necessarily cluster-wide for a tenant provisioner:
+# the server validates GitHub logins, refuses to claim a namespace without an
+# owner annotation, and refuses to modify unmanaged RoleBindings. The API
+# service account remains a trusted identity.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: agent-runtime-namespace-manager
+  labels:
+    app.kubernetes.io/name: agent-runtime-apiserver
+    app.kubernetes.io/part-of: agent-runtime
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get", "create"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["rolebindings"]
+    verbs: ["get", "list", "create", "delete"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterroles"]
+    resourceNames:
+      - agent-runtime-user
+      - agent-runtime-apiserver-namespace
+      - agent-runtime-builder
+      - system:image-puller
+    verbs: ["bind"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: agent-runtime-namespace-manager
+  labels:
+    app.kubernetes.io/name: agent-runtime-apiserver
+    app.kubernetes.io/part-of: agent-runtime
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-runtime-namespace-manager
+subjects:
+  - kind: ServiceAccount
+    name: agent-runtime-apiserver
+    namespace: agent-runtime
+---
+# Development / no-auth path: the API keeps running against ideabot. These
+# bindings are also created dynamically for every per-user namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-runtime-apiserver
+  namespace: ideabot
+  labels:
+    app.kubernetes.io/name: agent-runtime-apiserver
+    app.kubernetes.io/part-of: agent-runtime
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-runtime-apiserver-namespace
+subjects:
+  - kind: ServiceAccount
+    name: agent-runtime-apiserver
+    namespace: agent-runtime
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-builder
+  namespace: ideabot
+  labels:
+    app.kubernetes.io/part-of: agent-runtime
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-runtime-builder
+subjects:
+  - kind: ServiceAccount
+    name: agent-builder
+    namespace: agent-builds

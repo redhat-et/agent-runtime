@@ -1,0 +1,82 @@
+# Build pods run Kaniko as root to unpack image layers, so they live in a
+# dedicated namespace with the baseline Pod Security Standard. The project
+# namespace stays restricted: agents never run as root there.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agent-builds
+  labels:
+    app.kubernetes.io/part-of: agent-runtime
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/audit: baseline
+    pod-security.kubernetes.io/warn: baseline
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agent-builder
+  namespace: agent-builds
+  labels:
+    app.kubernetes.io/part-of: agent-runtime
+---
+# The API creates PipelineRuns and reads TaskRuns in this namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-runtime-apiserver-builds
+  namespace: agent-builds
+  labels:
+    app.kubernetes.io/part-of: agent-runtime
+rules:
+  - apiGroups: ["tekton.dev"]
+    resources: ["pipelineruns"]
+    verbs: ["get", "list", "watch", "create", "delete"]
+  - apiGroups: ["tekton.dev"]
+    resources: ["taskruns"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-runtime-apiserver-builds
+  namespace: agent-builds
+  labels:
+    app.kubernetes.io/part-of: agent-runtime
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agent-runtime-apiserver-builds
+subjects:
+  - kind: ServiceAccount
+    name: agent-runtime-apiserver
+    namespace: agent-runtime
+---
+# The controller deletes a cross-namespace PipelineRun through the Agent build
+# cleanup finalizer.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-runtime-controller-builds
+  namespace: agent-builds
+  labels:
+    app.kubernetes.io/part-of: agent-runtime
+rules:
+  - apiGroups: ["tekton.dev"]
+    resources: ["pipelineruns"]
+    verbs: ["get", "list", "watch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-runtime-controller-builds
+  namespace: agent-builds
+  labels:
+    app.kubernetes.io/part-of: agent-runtime
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agent-runtime-controller-builds
+subjects:
+  - kind: ServiceAccount
+    name: agent-runtime-controller
+    namespace: agent-runtime

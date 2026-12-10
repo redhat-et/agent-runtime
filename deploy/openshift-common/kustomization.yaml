@@ -1,0 +1,7 @@
+# Resources shared by the bootstrap and auth-enabled OpenShift overlays.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - image-access.yaml
+  - image-policy.yaml
+  - networkpolicy.yaml

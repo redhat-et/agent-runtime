@@ -1,0 +1,30 @@
+# The agent catalog. A template is the only place a runtime image is declared:
+# agents reference a template by name, so the console never accepts an image
+# from the browser.
+#
+# The image below is built by `make images`. The kind overlay replaces it with
+# the registry copy because Kaniko cannot see the node's image store; on other
+# clusters point it at a pushed reference (see the README).
+apiVersion: agents.openshell.io/v1alpha1
+kind: AgentTemplate
+metadata:
+  name: text-lab
+  labels:
+    app.kubernetes.io/part-of: agent-runtime
+    app.kubernetes.io/managed-by: agent-runtime
+spec:
+  displayName: Text lab
+  description: >-
+    Reverses your prompt and returns deterministic statistics: word and
+    character counts, a SHA-256 prefix, and the pod that served the request.
+  image: localhost/agent-demo:dev
+  port: 8080
+  defaultModel: gpt-4o-mini
+  defaultEgress: deny-all
+  defaultIsolation: namespace
+  defaultTTL: 4h
+  tags: [demo, text, deterministic]
+  examples:
+    - "hello open shift"
+    - "the quick brown fox jumps over the lazy dog"
+    - "agent runtime"

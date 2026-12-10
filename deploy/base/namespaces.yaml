@@ -1,0 +1,42 @@
+# Namespaces
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agent-runtime
+  labels:
+    app.kubernetes.io/part-of: agent-runtime
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+# The project that owns Agent resources and their workloads.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ideabot
+  labels:
+    app.kubernetes.io/part-of: agent-runtime
+    agents.openshell.io/project: "true"
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agent-runtime-apiserver
+  namespace: agent-runtime
+  labels:
+    app.kubernetes.io/name: agent-runtime-apiserver
+    app.kubernetes.io/part-of: agent-runtime
+automountServiceAccountToken: true
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agent-runtime-controller
+  namespace: agent-runtime
+  labels:
+    app.kubernetes.io/name: agent-runtime-controller
+    app.kubernetes.io/part-of: agent-runtime
+automountServiceAccountToken: true

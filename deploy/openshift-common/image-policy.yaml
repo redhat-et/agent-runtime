@@ -1,0 +1,47 @@
+# spec.image is owned by the catalog and the build pipeline. A tenant can
+# update an Agent (quarantine, restart, labels) but cannot point it at an
+# arbitrary image, which would bypass the deployer-approved catalog.
+#
+# The API does not write spec.image; the build pipeline promotes the built image
+# and the controller resolves the template image for non-build agents.
+# Cluster-admins keep an explicit break-glass path.
+# Requires the ValidatingAdmissionPolicy API (Kubernetes 1.30+, OpenShift 4.16+);
+# the documented prerequisite is OpenShift 4.20.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: agent-runtime-image-guard
+  labels:
+    app.kubernetes.io/part-of: agent-runtime
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["agents.openshell.io"]
+        apiVersions: ["v1alpha1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["agents"]
+    namespaceSelector:
+      matchLabels:
+        app.kubernetes.io/part-of: agent-runtime
+  validations:
+    - expression: "('system:masters' in request.userInfo.groups) || request.userInfo.username == 'system:serviceaccount:agent-builds:agent-builder' || (request.operation == 'CREATE' && (!has(object.spec.image) || object.spec.image == '')) || (request.operation == 'UPDATE' && has(object.spec.image) == has(oldObject.spec.image) && (!has(object.spec.image) || object.spec.image == oldObject.spec.image))"
+      message: "spec.image is managed by the catalog and build pipeline; create the agent from the console instead."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: agent-runtime-image-guard
+  labels:
+    app.kubernetes.io/part-of: agent-runtime
+spec:
+  policyName: agent-runtime-image-guard
+  validationActions:
+    - Deny
+  matchResources:
+    resourceRules:
+      - apiGroups: ["agents.openshell.io"]
+        apiVersions: ["v1alpha1"]
+        resources: ["agents"]
+        operations: ["CREATE", "UPDATE"]
+        scope: Namespaced

@@ -1,0 +1,1824 @@
+/* ==========================================================================
+   Agent Runtime console — PatternFly 6 dark, styled to match the OpenShift
+   console chrome in the reference screenshot (near-black rails, hairline
+   separators, light-blue links, pill primary action).
+   Only tokens + a handful of layout helpers are overridden; every component
+   below is stock PatternFly markup.
+   ========================================================================== */
+
+:root {
+  --console-rail: #0f1214;
+  --console-surface: #151515;
+  --console-surface-raised: #1b1d21;
+  --console-hairline: #2e3136;
+  --console-hairline-strong: #3c3f44;
+  --console-link: #73bcf7;
+  --console-link-hover: #a4d3fa;
+  --console-primary: #4b8fd6;
+  --console-primary-hover: #5fa3e6;
+  --console-text: #e6e6e6;
+  --console-text-subtle: #c7c7c7;
+}
+
+/* --- dark palette remap ---------------------------------------------------- */
+html.pf-v6-theme-dark {
+  --pf-t--color--gray--95: var(--console-rail);
+  --pf-t--color--gray--90: var(--console-surface);
+  --pf-t--color--gray--80: var(--console-surface-raised);
+  --pf-t--color--gray--70: #24272b;
+  --pf-t--color--gray--60: var(--console-hairline);
+  --pf-t--global--text--color--link--default: var(--console-link);
+  --pf-t--global--text--color--link--hover: var(--console-link-hover);
+  --pf-t--global--text--color--link--visited: var(--console-link);
+  --pf-t--global--color--brand--default: var(--console-link);
+  --pf-t--global--color--brand--hover: var(--console-link-hover);
+  --pf-t--global--color--brand--clicked: var(--console-link-hover);
+}
+
+html,
+body {
+  margin: 0;
+  background-color: var(--console-surface);
+  color: var(--console-text);
+}
+
+.pf-v6-c-page {
+  --pf-v6-c-page--BackgroundColor: var(--console-surface);
+}
+
+.pf-v6-c-page__main-container {
+  --pf-v6-c-page__main-container--BackgroundColor: var(--console-surface);
+}
+
+/* --- masthead -------------------------------------------------------------- */
+.pf-v6-c-masthead {
+  --pf-v6-c-masthead--BackgroundColor: var(--console-rail);
+  --pf-v6-c-masthead--PaddingBlock: 0.375rem;
+  border-block-end: 1px solid var(--console-hairline);
+  min-height: 3.25rem;
+}
+
+.pf-v6-c-masthead__brand {
+  padding-inline-start: 0.5rem;
+}
+
+.console-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  text-decoration: none;
+  color: inherit;
+}
+
+.console-brand__mark {
+  display: grid;
+  place-items: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  border-radius: 0.4rem;
+  background: #ee0000;
+  color: #fff;
+  flex: none;
+}
+
+.console-brand__text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.console-brand__title {
+  font-family: "Red Hat Display", "Red Hat Text", sans-serif;
+  font-weight: 700;
+  font-size: 0.95rem;
+  color: #fff;
+}
+
+.console-brand__subtitle {
+  font-size: 0.72rem;
+  color: var(--console-text-subtle);
+}
+
+/* masthead utilities */
+.pf-v6-c-masthead__content .pf-v6-c-menu-toggle.pf-m-plain {
+  --pf-v6-c-menu-toggle--Color: var(--console-text-subtle);
+}
+
+.console-user {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.875rem;
+}
+
+.console-user__bell {
+  position: relative;
+  display: inline-flex;
+}
+
+.console-user__bell .pf-v6-c-badge {
+  position: absolute;
+  inset-block-start: -0.45rem;
+  inset-inline-start: 0.55rem;
+  font-size: 0.62rem;
+  padding-block: 0;
+  padding-inline: 0.28rem;
+  line-height: 1.35;
+}
+
+/* --- left nav -------------------------------------------------------------- */
+.pf-v6-c-page__sidebar {
+  background-color: var(--console-rail);
+  border-inline-end: 1px solid var(--console-hairline);
+  --pf-v6-c-page__sidebar--Width--base: 17.5rem;
+}
+
+.pf-v6-c-page__sidebar .pf-v6-c-nav {
+  --pf-v6-c-nav--BackgroundColor: transparent;
+  --pf-v6-c-nav__link--Color: #d2d2d2;
+}
+
+.console-nav-chevron {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-start: auto;
+  color: var(--console-text-subtle);
+}
+
+.pf-v6-c-page__sidebar.pf-m-collapsed {
+  --pf-v6-c-page__sidebar--Width--base: 0;
+  --pf-v6-c-page__sidebar--xl--Width: 0;
+  border-inline-end: 0;
+  overflow: hidden;
+}
+
+.pf-v6-c-page__sidebar.pf-m-collapsed .pf-v6-c-page__sidebar-main {
+  display: none;
+}
+
+.console-nav-section-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-family: "Red Hat Display", "Red Hat Text", sans-serif;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #fff;
+  padding-block: 0.75rem 0.25rem;
+}
+
+.console-nav-section-title .pf-v6-c-nav__section-title {
+  padding: 0;
+  margin: 0;
+}
+
+.pf-v6-c-nav__link {
+  font-size: 0.875rem;
+}
+
+/* PF sets the current-item accent on the <li>; that custom property inherits
+   into the expanded subnav and paints every child as current. Reset it below
+   the parent so only the parent row shows the blue bar. */
+.pf-v6-c-nav__subnav .pf-v6-c-nav__item {
+  --pf-v6-c-nav__item--accent--ScaleY: 0;
+}
+
+.pf-v6-c-nav__subnav .pf-v6-c-nav__item:has(> .pf-v6-c-nav__link.pf-m-current) {
+  --pf-v6-c-nav__item--accent--ScaleY: 1;
+}
+
+.pf-v6-c-nav__toggle-icon {
+  color: var(--console-text-subtle);
+}
+
+/* --- project selector strip ------------------------------------------------ */
+.console-project-bar {
+  padding-block: 0.55rem;
+  border-block-end: 1px solid var(--console-hairline);
+}
+
+.console-project-bar .pf-v6-c-page__main-body {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.pf-v6-c-menu-toggle.console-project-toggle {
+  --pf-v6-c-menu-toggle--FontSize: 0.875rem;
+  --pf-v6-c-menu-toggle--PaddingBlockStart: 0;
+  --pf-v6-c-menu-toggle--PaddingBlockEnd: 0;
+  --pf-v6-c-menu-toggle--PaddingInlineStart: 0;
+  --pf-v6-c-menu-toggle--PaddingInlineEnd: 0;
+  gap: 0.35rem;
+}
+
+.console-project-toggle .pf-v6-c-menu-toggle__text {
+  color: var(--console-text);
+}
+
+.console-project-toggle .console-project-label {
+  color: var(--console-text-subtle);
+  margin-inline-end: 0.3rem;
+}
+
+.console-project-toggle strong {
+  font-weight: 700;
+}
+
+/* --- page head ------------------------------------------------------------- */
+.console-content {
+  padding-block-start: 0.75rem;
+}
+
+.console-page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-block-end: 0.5rem;
+}
+
+.console-page-title {
+  font-family: "Red Hat Display", "Red Hat Text", sans-serif;
+  font-size: 1.6rem;
+  font-weight: 400;
+  color: #fff;
+  margin: 0;
+  line-height: 1.2;
+}
+
+.console-page-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.pf-v6-c-button.pf-m-primary {
+  --pf-v6-c-button--m-primary--BackgroundColor: var(--console-primary);
+  --pf-v6-c-button--m-primary--Color: #fff;
+  --pf-v6-c-button--m-primary--hover--BackgroundColor: var(--console-primary-hover);
+  --pf-v6-c-button--m-primary--hover--Color: #fff;
+  --pf-v6-c-button--m-primary--m-clicked--BackgroundColor: var(--console-primary-hover);
+  --pf-v6-c-button--m-primary--m-clicked--Color: #fff;
+  --pf-v6-c-button--m-primary__icon--Color: #fff;
+}
+
+.pf-v6-c-button.console-star {
+  --pf-v6-c-button--FontSize: 1rem;
+  color: var(--console-text-subtle);
+}
+
+.pf-v6-c-button.console-star.pf-m-favorited {
+  color: var(--pf-t--global--color--favorite--default, #f0ab00);
+}
+
+.pf-v6-c-button.console-create {
+  --pf-v6-c-button--BorderRadius: 999px;
+  --pf-v6-c-button--PaddingInlineStart: 1.4rem;
+  --pf-v6-c-button--PaddingInlineEnd: 1.4rem;
+}
+
+/* --- toolbars -------------------------------------------------------------- */
+.console-toolbar {
+  padding-block: 0.75rem;
+}
+
+.pf-v6-c-toolbar__group.pf-m-align-end {
+  margin-inline-start: auto;
+}
+
+/* --- tables ---------------------------------------------------------------- */
+.console-table.pf-v6-c-table {
+  --pf-v6-c-table--BackgroundColor: transparent;
+  --pf-v6-c-table--BorderColor: var(--console-hairline);
+  --pf-v6-c-table--cell--Color: var(--console-text);
+}
+
+.console-table .pf-v6-c-table__thead .pf-v6-c-table__th {
+  color: var(--console-text-subtle);
+  font-weight: 600;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+  border-block-end: 1px solid var(--console-hairline);
+}
+
+.console-table .pf-v6-c-table__td {
+  white-space: nowrap;
+  font-size: 0.8125rem;
+}
+
+/* keep sortable headers legible instead of collapsing to "S…" */
+.console-table .pf-v6-c-table__sort .pf-v6-c-table__button-content,
+.console-table .pf-v6-c-table__button-content {
+  min-width: max-content;
+}
+
+.console-table .pf-v6-c-table__text {
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.console-table .pf-v6-c-table__sort-indicator {
+  color: #6b6f76;
+}
+
+.console-table .pf-v6-c-table__sort.pf-m-selected .pf-v6-c-table__sort-indicator {
+  color: var(--console-link);
+}
+
+.console-table .pf-v6-c-table__tbody .pf-v6-c-table__tr:hover {
+  background-color: rgb(255 255 255 / 3%);
+}
+
+.console-table .pf-v6-c-table__action {
+  width: 1%;
+  white-space: nowrap;
+  padding-inline-start: 0;
+}
+
+.console-table a {
+  color: var(--console-link);
+  text-decoration: none;
+}
+
+.console-table a:hover {
+  color: var(--console-link-hover);
+  text-decoration: underline;
+}
+
+.pf-v6-c-table__sort .pf-v6-c-table__button {
+  font-weight: 600;
+}
+
+/* inline table bits */
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 1.3rem;
+  height: 1.3rem;
+  border-radius: 50%;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #fff;
+  margin-inline-end: 0.5rem;
+  vertical-align: middle;
+  flex: none;
+}
+
+.avatar--agent { background: #5b4bd6; }
+.avatar--node { background: #1f6feb; }
+
+.cell-with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  vertical-align: middle;
+}
+
+.cell-with-icon .pf-v6-svg {
+  flex: none;
+}
+
+.muted { color: var(--console-text-subtle); }
+.mono {
+  font-family: "Red Hat Mono", ui-monospace, monospace;
+  font-size: 0.8125rem;
+}
+
+/* phase tones */
+.phase--ok .pf-v6-svg { color: var(--pf-t--global--color--status--success--default, #5ba352); }
+.phase--info .pf-v6-svg { color: var(--pf-t--global--color--status--info--default, #73bcf7); }
+.phase--warning .pf-v6-svg { color: var(--pf-t--global--color--status--warning--default, #f0ab00); }
+.phase--danger .pf-v6-svg { color: var(--pf-t--global--color--status--danger--default, #f56e6e); }
+
+.inline-meter {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 7.5rem;
+}
+
+.inline-meter__track {
+  flex: 1;
+  height: 0.375rem;
+  border-radius: 999px;
+  background: #24272b;
+  overflow: hidden;
+}
+
+.inline-meter__fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--console-primary);
+}
+
+.inline-meter__fill--warning { background: var(--pf-t--global--color--status--warning--default, #f0ab00); }
+
+.inline-meter__value {
+  font-size: 0.75rem;
+  color: var(--console-text-subtle);
+  min-width: 2.5rem;
+  text-align: end;
+}
+
+/* --- pagination ------------------------------------------------------------ */
+.console-pagination {
+  padding-block: 0.75rem;
+}
+
+.pf-v6-c-pagination__nav-page-select .pf-v6-c-form-control {
+  --pf-v6-c-form-control--FontSize: 0.8125rem;
+}
+
+/* --- drawer ---------------------------------------------------------------- */
+.console-drawer {
+  --pf-v6-c-drawer__panel--FlexBasis: 27rem;
+  --pf-v6-c-drawer__panel--MinWidth: 22rem;
+  --pf-v6-c-drawer__panel--BackgroundColor: var(--console-surface-raised);
+}
+
+.console-drawer .pf-v6-c-drawer__content > .pf-v6-c-drawer__body {
+  padding: 0;
+}
+
+.console-drawer .pf-v6-c-drawer__head {
+  padding-block-end: 0.75rem;
+  border-block-end: 1px solid var(--console-hairline);
+}
+
+.console-drawer .pf-v6-c-drawer__panel {
+  overflow-inline: hidden;
+}
+
+.console-drawer .pf-v6-c-drawer__body {
+  overflow-y: auto;
+}
+
+.console-drawer .pf-v6-c-drawer__head {
+  font-family: "Red Hat Display", "Red Hat Text", sans-serif;
+  font-size: 1rem;
+}
+
+.drawer-head-main {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.drawer-head-main span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drawer-section {
+  display: grid;
+  gap: 0.5rem;
+  margin-block-end: 1.25rem;
+}
+
+.drawer-section h3 {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--console-text-subtle);
+  margin: 0;
+}
+
+.drawer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block: 1rem;
+}
+
+.drawer-label-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+/* --- agent runtime + session logs ------------------------------------------ */
+.runtime-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.rt-metric {
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--console-hairline);
+  border-radius: 6px;
+  background: var(--console-surface);
+}
+
+.rt-metric__label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--console-text-subtle);
+}
+
+.rt-metric__value {
+  margin-block-start: 0.1rem;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #fff;
+}
+
+.rt-metric__sub {
+  font-size: 0.68rem;
+  color: var(--console-text-subtle);
+}
+
+.rt-meter {
+  height: 4px;
+  margin-block-start: 0.35rem;
+  border-radius: 2px;
+  background: #2a2d31;
+  overflow: hidden;
+}
+
+.rt-meter > span {
+  display: block;
+  height: 100%;
+  background: var(--console-primary);
+}
+
+.rt-meter--warning > span {
+  background: var(--pf-t--global--color--status--warning--default, #f0ab00);
+}
+
+.runtime-health {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.runtime-health__dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: #3e8635;
+  box-shadow: 0 0 0 2px rgb(62 134 53 / 25%);
+}
+
+.runtime-health__dot--warning {
+  background: #f0ab00;
+  box-shadow: 0 0 0 2px rgb(240 171 0 / 25%);
+}
+
+.runtime-health__dot--info {
+  background: #2b9af3;
+  box-shadow: 0 0 0 2px rgb(43 154 243 / 25%);
+}
+
+.log-viewer {
+  border: 1px solid var(--console-hairline);
+  border-radius: 6px;
+  background: #0b0d0f;
+  overflow: hidden;
+}
+
+.log-viewer__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.35rem 0.6rem;
+  border-block-end: 1px solid var(--console-hairline);
+  background: #121417;
+  font-size: 0.68rem;
+  color: var(--console-text-subtle);
+}
+
+.log-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #7cc77c;
+}
+
+.log-live::before {
+  content: "";
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 50%;
+  background: #3e8635;
+}
+
+.log-lines {
+  max-height: 13rem;
+  overflow: auto;
+  padding-block: 0.4rem;
+  font-family: "Red Hat Mono", ui-monospace, monospace;
+  font-size: 0.7rem;
+  line-height: 1.45;
+}
+
+.log-line {
+  display: grid;
+  grid-template-columns: 5.1rem 2.9rem 4.4rem minmax(0, 1fr);
+  gap: 0.45rem;
+  padding: 0.08rem 0.6rem;
+}
+
+.log-line__time {
+  color: #8a8f96;
+}
+
+.log-line__level {
+  font-weight: 700;
+}
+
+.log-line--info .log-line__level { color: var(--console-link); }
+.log-line--warn .log-line__level { color: #f0ab00; }
+.log-line--error .log-line__level { color: #f56e6e; }
+.log-line__src { color: #9aa0a6; }
+
+.log-line__msg {
+  color: var(--console-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* --- skill catalog ---------------------------------------------------------- */
+.console-filter-input {
+  width: 22rem;
+  max-width: 100%;
+}
+
+.skill-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17.5rem, 1fr));
+  gap: 1rem;
+}
+
+.skill-card .pf-v6-c-card__title-text {
+  font-size: 0.95rem;
+}
+
+.skill-card__meta {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  font-size: 0.75rem;
+  color: var(--console-text-subtle);
+  margin-block-start: 0.25rem;
+}
+
+.skill-card__desc {
+  font-size: 0.8125rem;
+  color: var(--console-text);
+  margin-block: 0.5rem 0.75rem;
+  min-height: 2.5rem;
+}
+
+.skill-card__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.skill-card__footer > .mono {
+  overflow-wrap: anywhere;
+}
+
+/* --- playground ------------------------------------------------------------- */
+.playground-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20rem;
+  gap: 1.5rem;
+  align-items: start;
+}
+
+@media (max-width: 68rem) {
+  .playground-layout { grid-template-columns: minmax(0, 1fr); }
+}
+
+.playground-chat .pf-v6-c-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.pg-transcript {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  min-height: 16rem;
+  max-height: min(48vh, 30rem);
+  overflow-y: auto;
+  padding-inline-end: 0.25rem;
+}
+
+.pg-msg {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.pg-msg--user { justify-content: flex-end; }
+
+.pg-msg__meta {
+  font-family: "Red Hat Mono", ui-monospace, monospace;
+  font-size: 0.7rem;
+  color: var(--console-text-subtle);
+  margin-block-end: 0.2rem;
+}
+
+.pg-msg__bubble {
+  max-width: 46rem;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--console-hairline);
+  border-radius: 0.4rem;
+  background: #1b1d21;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pg-msg--user .pg-msg__bubble {
+  background: #17324d;
+  border-color: #2b5b86;
+}
+
+.avatar--user { background: #2f6f4f; }
+
+.pg-msg__bubble--blocked {
+  max-width: 46rem;
+  border-color: #7a5b1c;
+  background: #2a2313;
+}
+
+.pg-blocked-title {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 600;
+  color: #f6c46b;
+  margin-block-end: 0.35rem;
+}
+
+.pg-blocked-request {
+  margin-block-end: 0.4rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--console-hairline);
+  border-radius: 0.25rem;
+  background: #111315;
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.pg-tool {
+  margin-inline-start: 1.8rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--console-hairline);
+  border-radius: 0.4rem;
+  background: #111315;
+}
+
+.pg-tool__head {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.75rem;
+  margin-block-end: 0.3rem;
+}
+
+.pg-tool__head .muted { font-size: 0.7rem; }
+
+.pg-tool__body {
+  font-size: 0.72rem;
+  color: var(--console-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pg-typing {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--console-hairline);
+  border-radius: 0.4rem;
+  background: #1b1d21;
+}
+
+.pg-typing span {
+  width: 0.35rem;
+  height: 0.35rem;
+  border-radius: 50%;
+  background: var(--console-text-subtle);
+  animation: pg-blink 1s infinite ease-in-out;
+}
+
+.pg-typing span:nth-child(2) { animation-delay: 0.15s; }
+.pg-typing span:nth-child(3) { animation-delay: 0.3s; }
+
+@keyframes pg-blink {
+  0%, 80%, 100% { opacity: 0.25; }
+  40% { opacity: 1; }
+}
+
+.pg-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.75rem;
+  padding-block-start: 0.35rem;
+  border-block-start: 1px solid var(--console-hairline);
+}
+
+.pg-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.6rem;
+}
+
+.pg-input {
+  flex: 1;
+  min-height: 3.2rem;
+  resize: vertical;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--console-hairline);
+  border-radius: 0.3rem;
+  background: #111315;
+  color: var(--console-text);
+  font-family: "Red Hat Text", sans-serif;
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+.pg-input:focus {
+  outline: 2px solid var(--console-link);
+  outline-offset: -1px;
+}
+
+.pg-hint { font-size: 0.7rem; }
+
+.pg-setup .pf-v6-c-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.pg-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.pg-field .pf-v6-c-form-control { width: 100%; }
+
+.pg-field__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+}
+
+.pg-skill-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  max-height: 11rem;
+  overflow-y: auto;
+  padding: 0.35rem 0.4rem;
+  border: 1px solid var(--console-hairline);
+  border-radius: 0.3rem;
+  background: #111315;
+}
+
+.pg-skill-row .pf-v6-c-check__label { font-size: 0.8125rem; }
+
+.pg-setup-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-block-start: 0.75rem;
+  border-block-start: 1px solid var(--console-hairline);
+}
+
+.pg-setup .pf-v6-c-description-list {
+  margin: 0;
+  font-size: 0.78rem;
+}
+
+/* --- capacity --------------------------------------------------------------- */
+.capacity-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15.5rem, 1fr));
+  gap: 1rem;
+  margin-block-end: 1.5rem;
+}
+
+.capacity-card__value {
+  font-family: "Red Hat Display", "Red Hat Text", sans-serif;
+  font-size: 1.5rem;
+  font-weight: 600;
+  color: #fff;
+}
+
+.capacity-card__label {
+  font-size: 0.75rem;
+  color: var(--console-text-subtle);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.capacity-card__split {
+  display: flex;
+  gap: 1.5rem;
+  margin-block: 0.5rem 0.75rem;
+}
+
+.decision-list {
+  display: grid;
+  gap: 0.9rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.decision-list li {
+  display: grid;
+  grid-template-columns: 1.5rem 1fr;
+  gap: 0.6rem;
+  align-items: start;
+  font-size: 0.875rem;
+}
+
+.decision-list .pf-v6-svg {
+  color: var(--console-link);
+  margin-block-start: 0.15rem;
+}
+
+.decision-list strong { color: #fff; }
+
+/* --- code blocks ----------------------------------------------------------- */
+.pf-v6-c-code-block {
+  --pf-v6-c-code-block--BackgroundColor: #111315;
+  --pf-v6-c-code-block__pre--FontFamily: "Red Hat Mono", ui-monospace, monospace;
+  --pf-v6-c-code-block__pre--FontSize: 0.78rem;
+  border: 1px solid var(--console-hairline);
+  border-radius: 0.5rem;
+}
+
+.pf-v6-c-code-block__pre {
+  margin: 0;
+  overflow: auto;
+  max-height: 22rem;
+}
+
+/* --- floating menus -------------------------------------------------------- */
+.floating-menu {
+  position: fixed;
+  z-index: 1200;
+  min-width: 13rem;
+  border-radius: 0.5rem;
+  box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 55%);
+}
+
+.floating-menu .pf-v6-c-menu {
+  --pf-v6-c-menu--BoxShadow: none;
+}
+
+.menu-check {
+  width: 1rem;
+  display: inline-flex;
+  justify-content: center;
+}
+
+/* --- modal + wizard -------------------------------------------------------- */
+.console-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 65%);
+  padding: 2rem;
+}
+
+.console-wizard-modal {
+  width: min(68rem, 96vw);
+  height: min(42rem, 90vh);
+  padding: 0;
+  overflow: hidden;
+  --pf-v6-c-modal-box--BoxShadow: 0 1.5rem 3rem rgb(0 0 0 / 60%);
+}
+
+.console-wizard-modal .pf-v6-c-wizard {
+  height: 100%;
+}
+
+.console-wizard-modal .pf-v6-c-wizard__main-body {
+  padding-block-end: 1rem;
+}
+
+.wizard-summary {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.8125rem;
+  margin-block-end: 1rem;
+}
+
+.wizard-skill-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding-block: 0.4rem;
+}
+
+.wizard-skill-row .pf-v6-c-check {
+  margin: 0;
+}
+
+.wizard-skill-row__text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.wizard-skill-row__title .pf-v6-c-label {
+  margin-inline-start: 0.4rem;
+  vertical-align: middle;
+}
+
+.wizard-skill-row__text small {
+  color: var(--console-text-subtle);
+  font-size: 0.7rem;
+}
+
+.wizard-skill-row__text small.mono {
+  font-family: "Red Hat Mono", ui-monospace, monospace;
+  word-break: break-all;
+}
+
+
+/* --- open shell ------------------------------------------------------------- */
+.avatar--sandbox { background: #0f766e; }
+
+.console-table .pf-v6-c-table__th {
+  white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.console-drawer--wide {
+  --pf-v6-c-drawer__panel--FlexBasis: 36rem;
+  --pf-v6-c-drawer__panel--MinWidth: 30rem;
+}
+
+.console-drawer--wide .pf-v6-c-drawer__main {
+  position: relative;
+}
+
+.console-drawer--wide .pf-v6-c-drawer__panel {
+  position: absolute;
+  inset-block-start: 0;
+  inset-block-end: auto;
+  inset-inline-start: auto;
+  inset-inline-end: 0;
+  width: 36rem;
+  max-width: calc(100vw - 18rem);
+  max-height: calc(100vh - 14rem);
+  min-height: 22rem;
+  z-index: 200;
+  box-shadow: -0.5rem 0 1.5rem rgb(0 0 0 / 45%);
+  border-inline-start: 1px solid var(--console-hairline);
+}
+
+.console-drawer--wide.pf-v6-c-drawer.pf-m-expanded > .pf-v6-c-drawer__main > .pf-v6-c-drawer__panel {
+  transform: none;
+}
+
+.console-drawer--wide .pf-v6-c-drawer__panel .pf-v6-c-drawer__body {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.console-drawer--wide .pf-v6-c-code-block__pre {
+  max-height: none;
+}
+
+.os-gateway-grid {
+  margin-block-end: 1rem;
+}
+
+.os-stat-value {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 1.35rem;
+}
+
+.os-dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  display: inline-block;
+  flex: none;
+}
+
+.os-dot--ok { background: var(--pf-t--global--color--status--success--default, #5ba352); }
+.os-dot--warn { background: var(--pf-t--global--color--status--warning--default, #f0ab00); }
+
+.os-drawer-tabs {
+  flex: none;
+  padding: 0.75rem 1.5rem 0;
+  background: var(--console-surface, #151515);
+}
+
+.console-subtabs {
+  margin-block-end: 0;
+}
+
+.console-subtabs .pf-v6-c-tabs__link {
+  font-size: 0.8125rem;
+}
+
+.os-policy-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-block-end: 0.6rem;
+}
+
+.os-seg {
+  display: inline-flex;
+  gap: 0.35rem;
+}
+
+.os-policy-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-block-end: 0.75rem;
+  font-size: 0.8125rem;
+}
+
+.os-rule-list {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.os-rule-row {
+  display: grid;
+  gap: 0.15rem;
+  padding-block-end: 0.6rem;
+  border-block-end: 1px solid var(--console-hairline);
+  font-size: 0.78rem;
+}
+
+.os-rule-row:last-child {
+  border-block-end: 0;
+  padding-block-end: 0;
+}
+
+.os-rule-row__name {
+  color: #fff;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.os-chip {
+  display: inline-block;
+  padding: 0.1rem 0.35rem;
+  border: 1px solid var(--console-hairline);
+  border-radius: 0.25rem;
+  background: #111315;
+  color: var(--console-text);
+}
+
+.os-annotation {
+  word-break: break-all;
+}
+
+.os-note-error {
+  color: var(--pf-t--global--color--status--danger--default, #f56e6e);
+}
+
+.os-quarantine-card {
+  margin-block-end: 0.75rem;
+}
+
+.os-quarantine-detail {
+  font-size: 0.75rem;
+  background: #111315;
+  border: 1px solid var(--console-hairline);
+  border-radius: 0.35rem;
+  padding: 0.4rem 0.5rem;
+  word-break: break-all;
+}
+
+.os-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.os-proof-line {
+  font-size: 0.75rem;
+}
+
+.os-switch {
+  margin-block-end: 0.5rem;
+}
+
+.os-policy-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.8125rem;
+  margin-block: 0.5rem 0.6rem;
+}
+
+.os-policy-facts .os-chip {
+  font-size: 0.7rem;
+}
+
+.os-policy-card--selected {
+  border-color: var(--console-primary);
+  box-shadow: inset 0 0 0 1px var(--console-primary);
+}
+
+.os-policy-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-block-start: 0.5rem;
+}
+
+
+.console-toasts {
+  position: fixed;
+  inset-block-start: 1rem;
+  inset-inline-end: 1rem;
+  z-index: 1300;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-width: 26rem;
+}
+
+.console-toast {
+  box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 55%);
+}
+
+.os-settings-table {
+  width: 100%;
+}
+
+.os-settings-table .pf-v6-c-table__td,
+.os-settings-table .pf-v6-c-table__th {
+  white-space: normal;
+}
+
+.os-setting-key {
+  font-size: 0.72rem;
+  overflow-wrap: anywhere;
+}
+
+.os-setting-type {
+  font-size: 0.68rem;
+}
+
+.os-proof-line,
+.os-quarantine-detail {
+  overflow-wrap: anywhere;
+}
+
+/* --- misc ------------------------------------------------------------------ */
+.pf-v6-c-label.pf-m-outline {
+  --pf-v6-c-label--Color: var(--console-text);
+}
+
+.console-mt-md { margin-block-start: 1rem; }
+.console-mb-lg { margin-block-end: 1.5rem; }
+.console-mb-md { margin-block-end: 1rem; }
+
+.pf-v6-c-description-list {
+  --pf-v6-c-description-list__term--Color: var(--console-text-subtle);
+}
+
+.pf-v6-c-empty-state {
+  --pf-v6-c-empty-state__title--Color: #fff;
+  --pf-v6-c-empty-state__body--Color: var(--console-text-subtle);
+  padding-block: 2.5rem;
+}
+
+.pf-v6-c-alert.pf-m-inline {
+  --pf-v6-c-alert--BackgroundColor: #16202b;
+  border-color: #2d4459;
+}
+
+/* screen-reader helper already shipped by PatternFly */
+
+.console-brand__mark .pf-v6-svg {
+  width: 1.35rem;
+  height: 1.35rem;
+}
+
+/* --- overview + activity -------------------------------------------------- */
+.ov-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block-end: 1rem;
+}
+
+.ov-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+  margin-block-end: 1rem;
+}
+
+@media (max-width: 1100px) {
+  .ov-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 640px) {
+  .ov-stats { grid-template-columns: 1fr; }
+}
+
+.ov-stat {
+  padding: 1rem;
+  background: var(--console-surface-raised);
+  border: 1px solid var(--console-hairline);
+  border-radius: 0.5rem;
+}
+
+.ov-stat__label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--console-text-subtle);
+}
+
+.ov-stat__value {
+  margin-block-start: 0.35rem;
+  font-family: "Red Hat Display", "Red Hat Text", sans-serif;
+  font-size: 1.65rem;
+  font-weight: 600;
+  color: #fff;
+}
+
+.ov-stat__sub {
+  margin-block-start: 0.15rem;
+  font-size: 0.75rem;
+  color: var(--console-text-subtle);
+}
+
+.overview-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+@media (max-width: 1100px) {
+  .overview-columns { grid-template-columns: 1fr; }
+}
+
+.ov-col {
+  display: grid;
+  gap: 1rem;
+}
+
+.ov-panel {
+  background: var(--console-surface-raised);
+  border: 1px solid var(--console-hairline);
+  border-radius: 0.5rem;
+  overflow: hidden;
+}
+
+.ov-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.8rem 1rem;
+  border-block-end: 1px solid var(--console-hairline);
+}
+
+.ov-panel__title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: #fff;
+}
+
+.ov-panel__body {
+  padding: 1rem;
+}
+
+.ov-panel--flush .activity-list {
+  border: 0;
+  border-radius: 0;
+}
+
+.ov-runtime-row {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr) 2rem;
+  gap: 0.65rem;
+  align-items: center;
+  padding-block: 0.35rem;
+}
+
+.ov-runtime-label {
+  font-size: 0.8rem;
+  color: var(--console-text-subtle);
+}
+
+.ov-runtime-bar {
+  height: 0.5rem;
+  border-radius: 999px;
+  background: #2a2d31;
+  overflow: hidden;
+}
+
+.ov-runtime-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--console-primary);
+}
+
+.ov-runtime-fill--ok { background: #5ba352; }
+.ov-runtime-fill--info { background: #2b9af3; }
+.ov-runtime-fill--muted { background: #6a6e73; }
+.ov-runtime-fill--warning { background: #f0ab00; }
+
+.ov-runtime-count {
+  font-size: 0.8rem;
+  text-align: end;
+  color: var(--console-text);
+}
+
+.ov-attention {
+  display: grid;
+  gap: 0.65rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ov-attention li {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+}
+
+.ov-attention-text {
+  color: var(--console-text-subtle);
+}
+
+.ov-dot {
+  flex: none;
+  margin-block-start: 0.35rem;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: #2b9af3;
+}
+
+.ov-dot--warning { background: #f0ab00; }
+.ov-dot--ok { background: #5ba352; }
+.ov-dot--info { background: #2b9af3; }
+
+.ov-attention .pf-v6-c-button.pf-m-link {
+  padding: 0;
+  min-height: 0;
+}
+
+.activity-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-block-end: 0.75rem;
+}
+
+.activity-summary {
+  margin-block-end: 0.6rem;
+  font-size: 0.75rem;
+  color: var(--console-text-subtle);
+}
+
+.activity-list {
+  background: var(--console-surface-raised);
+  border: 1px solid var(--console-hairline);
+  border-radius: 0.5rem;
+  overflow: hidden;
+}
+
+.activity-item {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: start;
+  padding: 0.85rem 1rem;
+  border-block-end: 1px solid var(--console-hairline);
+}
+
+.activity-item:last-child {
+  border-block-end: 0;
+}
+
+.activity-item--compact {
+  padding: 0.65rem 1rem;
+}
+
+.activity-icon {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  background: #24272b;
+  color: var(--console-link);
+}
+
+.activity-icon--ok { color: #7cc77a; }
+.activity-icon--warning { color: #f0ab00; }
+.activity-icon--danger { color: #f56e6e; }
+
+.activity-main {
+  min-width: 0;
+}
+
+.activity-text {
+  font-size: 0.875rem;
+  color: var(--console-text);
+}
+
+.activity-text--link {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--console-text);
+  text-align: start;
+  cursor: pointer;
+}
+
+.activity-text--link:hover {
+  color: var(--console-link-hover);
+  text-decoration: underline;
+}
+
+.activity-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.6rem;
+  margin-block-start: 0.2rem;
+  font-size: 0.72rem;
+  color: var(--console-text-subtle);
+}
+
+.activity-kind {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.activity-kind::before {
+  content: "";
+  display: inline-block;
+  width: 0.3rem;
+  height: 0.3rem;
+  margin-inline-end: 0.3rem;
+  border-radius: 50%;
+  background: var(--console-hairline-strong);
+  vertical-align: middle;
+}
+
+.console-nav-badge {
+  margin-inline-start: 0.45rem;
+}
+
+/* --- OpenShell page views -------------------------------------------------- */
+.os-page-intro {
+  margin-block-end: 1rem;
+}
+
+.os-page-intro .console-page-title {
+  margin-block-end: 0.25rem;
+}
+
+.os-page-intro p {
+  margin: 0;
+  max-width: 62rem;
+  font-size: 0.8125rem;
+}
+
+.os-policy-picker {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-block-end: 1rem;
+}
+
+.os-policy-picker .pf-v6-c-form-control {
+  min-width: 22rem;
+}
+
+.os-policy-picker select {
+  width: 100%;
+}
+
+.os-proposal-group {
+  margin-block-end: 1.5rem;
+}
+
+.os-proposal-group__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-block-end: 0.6rem;
+}
+
+.os-proposal-group__head h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: #fff;
+}
+
+/* Live cluster indicator in the project bar. */
+.console-live-dot {
+  display: inline-block;
+  width: .5rem;
+  height: .5rem;
+  margin-inline-start: .5rem;
+  border-radius: 50%;
+  background: var(--console-ok, #3e8635);
+  box-shadow: 0 0 0 3px rgba(62, 134, 53, .18);
+  vertical-align: middle;
+}
+
+/* --- agent catalog ---------------------------------------------------------- */
+.catalog-image {
+  font-size: 0.7rem;
+  color: var(--console-text-subtle);
+  word-break: break-all;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--console-border-subtle, rgba(255, 255, 255, 0.12));
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.catalog-defaults {
+  margin-block-start: 0.5rem;
+  font-size: 0.7rem;
+}
+
+.catalog-tags {
+  margin-block-start: 0.5rem;
+}
+
+.catalog-drawer {
+  border: 1px solid var(--console-border-subtle, rgba(255, 255, 255, 0.12));
+  border-radius: 4px;
+  padding: 0.6rem 0.75rem;
+  margin-block-end: 0.75rem;
+}
+
+.catalog-drawer__name {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.catalog-drawer__desc {
+  margin: 0.4rem 0 0;
+  font-size: 0.8125rem;
+  color: var(--console-text);
+}
+
+.wizard-skill-row--selected {
+  background: rgba(75, 143, 214, 0.1);
+  border-radius: 4px;
+  box-shadow: inset 2px 0 0 var(--console-primary, #4b8fd6);
+  padding-inline: 0.5rem;
+}
+
+.pg-template {
+  border: 1px solid var(--console-border-subtle, rgba(255, 255, 255, 0.12));
+  border-radius: 4px;
+  padding: 0.6rem 0.75rem;
+  margin-block-start: 0.35rem;
+}
+
+.pg-template__name {
+  font-weight: 600;
+  font-size: 0.875rem;
+}
+
+.pg-template p {
+  margin: 0.4rem 0;
+  font-size: 0.75rem;
+}
+
+.pg-msg__detail {
+  margin-block-start: 0.3rem;
+  font-size: 0.7rem;
+  color: var(--console-text-subtle);
+}
+
+/* Tekton build progress in the agent drawer. */
+.build-tasks {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+}
+
+.build-task {
+  display: grid;
+  grid-template-columns: 1.25rem 1fr auto;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.3rem 0;
+  border-block-start: 1px solid var(--console-border-subtle, rgba(255, 255, 255, 0.12));
+  font-size: 0.8rem;
+}
+
+.build-task:first-child {
+  border-block-start: 0;
+}
+
+.build-task__icon {
+  color: var(--console-text-subtle);
+}
+
+.build-task--succeeded .build-task__icon {
+  color: var(--pf-t--global--color--status--success--default, #5ba352);
+}
+
+.build-task--failed .build-task__icon {
+  color: var(--pf-t--global--color--status--danger--default, #f56e6e);
+}
+
+.build-task--running .build-task__icon {
+  color: var(--console-primary, #4b8fd6);
+}
+
+.build-task__status {
+  color: var(--console-text-subtle);
+  font-size: 0.75rem;
+}
+
+.build-message {
+  margin: 0.5rem 0 0;
+  font-size: 0.8rem;
+  color: var(--console-text-subtle);
+}
+
+.build-message--error {
+  color: var(--pf-t--global--color--status--danger--default, #f56e6e);
+}
+
+/* Namespace access panel (GitHub identity + RBAC grants) */
+.access-note { margin: 0 0 .5rem; font-size: .8125rem; }
+.access-chips { display: flex; flex-wrap: wrap; gap: .375rem; margin-bottom: .75rem; }
+.access-chip {
+  display: inline-flex; align-items: center; gap: .375rem; padding: .1875rem .5rem;
+  border: 1px solid var(--console-border); border-radius: 999px;
+  background: var(--console-surface-alt); font-size: .8125rem;
+}
+.access-chip svg { width: .75rem; height: .75rem; }
+.access-chip--owner { border-color: var(--console-primary); }
+.access-chip__remove { padding: 0; min-width: 0; line-height: 1; }
+.access-chip__remove svg { width: .625rem; height: .625rem; }
+.access-form { display: flex; gap: .5rem; align-items: center; }
+.access-form .pf-v6-c-form-control { flex: 1; min-width: 0; }

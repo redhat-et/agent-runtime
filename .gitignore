@@ -1,0 +1,6 @@
+.DS_Store
+*.log
+bin/
+api/bin/
+ui/.DS_Store
+ui/.playwright-mcp/

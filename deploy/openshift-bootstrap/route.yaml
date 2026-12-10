@@ -1,0 +1,22 @@
+# Auth-off bootstrap only. Anyone who can reach the router acts as the local
+# developer. Apply this overlay only on an isolated cluster, do not share the
+# hostname, and replace it with deploy/openshift before real use.
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: console
+  namespace: agent-runtime
+  labels:
+    app.kubernetes.io/name: console
+    app.kubernetes.io/part-of: agent-runtime
+spec:
+  to:
+    kind: Service
+    name: console
+    weight: 100
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+  wildcardPolicy: None

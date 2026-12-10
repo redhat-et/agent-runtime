@@ -1,0 +1,80 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: agenttemplates.agents.openshell.io
+  labels:
+    app.kubernetes.io/part-of: agent-runtime
+    app.kubernetes.io/managed-by: agent-runtime
+spec:
+  group: agents.openshell.io
+  scope: Cluster
+  names:
+    plural: agenttemplates
+    singular: agenttemplate
+    kind: AgentTemplate
+    listKind: AgentTemplateList
+    shortNames: [at]
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - name: Display name
+          type: string
+          jsonPath: .spec.displayName
+        - name: Image
+          type: string
+          jsonPath: .spec.image
+        - name: Age
+          type: date
+          jsonPath: .metadata.creationTimestamp
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          properties:
+            spec:
+              type: object
+              required: [displayName, description, image]
+              properties:
+                displayName:
+                  type: string
+                  minLength: 1
+                  maxLength: 63
+                description:
+                  type: string
+                  minLength: 1
+                  maxLength: 1024
+                image:
+                  type: string
+                  minLength: 1
+                  maxLength: 512
+                port:
+                  type: integer
+                  format: int32
+                  minimum: 1
+                  maximum: 65535
+                defaultModel:
+                  type: string
+                  maxLength: 128
+                defaultEgress:
+                  type: string
+                  enum: [deny-all, allowlist, proxy]
+                defaultIsolation:
+                  type: string
+                  enum: [namespace, microvm]
+                defaultTTL:
+                  type: string
+                  maxLength: 32
+                tags:
+                  type: array
+                  maxItems: 16
+                  items:
+                    type: string
+                    maxLength: 32
+                examples:
+                  type: array
+                  maxItems: 8
+                  items:
+                    type: string
+                    maxLength: 256

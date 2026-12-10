@@ -1,0 +1,38 @@
+# Images built into the agent-runtime ImageStreams are private to that
+# namespace. Agent pods run in per-user namespaces, so grant the service
+# accounts of those namespaces pull access. The auth-enabled API creates the
+# same binding for each new user namespace; this static one covers ideabot in
+# single-user mode.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-runtime-image-puller-ideabot
+  namespace: agent-runtime
+  labels:
+    app.kubernetes.io/part-of: agent-runtime
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:image-puller
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: system:serviceaccounts:ideabot
+---
+# Kaniko pushes built agent images into the agent-runtime namespace using the
+# agent-builder service account token.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-runtime-image-builder
+  namespace: agent-runtime
+  labels:
+    app.kubernetes.io/part-of: agent-runtime
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:image-builder
+subjects:
+  - kind: ServiceAccount
+    name: agent-builder
+    namespace: agent-builds

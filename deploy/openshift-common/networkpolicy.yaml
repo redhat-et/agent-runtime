@@ -1,0 +1,60 @@
+# The API trusts the identity header set by the console proxy, so only the
+# console pod may reach it. Without this, any workload in the cluster could
+# call the API with a forged X-Forwarded-User and act as another tenant.
+#
+# The API is intentionally not exposed through a Route or Service type
+# NodePort; the console nginx is the only caller.
+#
+# The console pod is reachable only from the OpenShift ingress namespace. This
+# keeps tenant pods from bypassing oauth-proxy and speaking to nginx directly
+# with forged identity headers.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agent-runtime-api
+  namespace: agent-runtime
+  labels:
+    app.kubernetes.io/name: agent-runtime-apiserver
+    app.kubernetes.io/part-of: agent-runtime
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: agent-runtime-apiserver
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: agent-runtime
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: console
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agent-runtime-console
+  namespace: agent-runtime
+  labels:
+    app.kubernetes.io/name: console
+    app.kubernetes.io/part-of: agent-runtime
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: console
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openshift-ingress
+      ports:
+        - protocol: TCP
+          port: 4180
+        - protocol: TCP
+          port: 8080

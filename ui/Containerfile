@@ -1,0 +1,16 @@
+# Red Hat UBI 9 nginx serves the static console.
+#
+# The UBI nginx image runs as UID 1001 and listens on 8080, so it works with
+# rootless podman and the OpenShift restricted-v2 SCC without extra grants.
+FROM registry.access.redhat.com/ubi9/nginx-124:latest
+
+LABEL org.opencontainers.image.title="Agent Runtime console POC" \
+      org.opencontainers.image.description="Static PatternFly 6 agent-runtime console prototype" \
+      org.opencontainers.image.vendor="Red Hat"
+
+COPY index.html app.js icons.js styles.css /opt/app-root/src/
+COPY vendor/ /opt/app-root/src/vendor/
+
+USER 1001
+EXPOSE 8080
+CMD ["/usr/libexec/s2i/run"]

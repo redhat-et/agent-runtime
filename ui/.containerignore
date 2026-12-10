@@ -1,0 +1,5 @@
+.git
+.playwright-mcp
+demo
+.DS_Store
+*.log

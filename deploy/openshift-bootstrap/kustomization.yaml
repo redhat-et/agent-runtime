@@ -1,0 +1,99 @@
+# OpenShift bootstrap overlay: deploy the console and API with auth disabled.
+# The API and UI come from quay.io/redhat-et (published by GitHub Actions);
+# the demo workload image is still built into the cluster-internal registry.
+# Use this before wiring OAuth. See getting_started.md, then:
+#
+#   oc apply -k deploy/openshift-bootstrap
+#
+# The auth-off Route is deliberately NOT part of this overlay. On an isolated
+# test cluster only, expose it explicitly:
+#   oc apply -f deploy/openshift-bootstrap/route.yaml
+#
+# `deploy/openshift` is the auth-enabled overlay applied later.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../base
+  - ../openshift-common
+images:
+  - name: localhost/agent-runtime-api:dev
+    newName: quay.io/redhat-et/agent-runtime-api
+    newTag: latest
+  - name: localhost/agent-runtime-ui:dev
+    newName: quay.io/redhat-et/agent-runtime-ui
+    newTag: latest
+patches:
+  - target:
+      kind: AgentTemplate
+      name: text-lab
+    patch: |-
+      - op: replace
+        path: /spec/image
+        value: image-registry.openshift-image-registry.svc:5000/agent-runtime/agent-demo:latest
+  - target:
+      kind: Deployment
+      name: agent-runtime-apiserver
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: agent-runtime-apiserver
+      spec:
+        template:
+          spec:
+            containers:
+              - name: apiserver
+                imagePullPolicy: Always
+                env:
+                  # The bootstrap is intentionally single-user until the GitHub
+                  # OAuth overlay is applied.
+                  - name: AGENT_AUTH_DISABLED
+                    value: "true"
+                  - name: AGENT_DEV_USER
+                    value: local
+                  - name: AGENT_REGISTRY
+                    value: image-registry.openshift-image-registry.svc:5000/agent-runtime
+                  - name: AGENT_REGISTRY_INSECURE
+                    value: "true"
+                  - name: AGENT_BUILD_NAMESPACE
+                    value: agent-builds
+                  - name: AGENT_IMAGE_NAMESPACE
+                    value: agent-runtime
+  - target:
+      kind: Deployment
+      name: agent-runtime-controller
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: agent-runtime-controller
+      spec:
+        template:
+          spec:
+            containers:
+              - name: controller
+                imagePullPolicy: Always
+                env:
+                  - name: AGENT_USE_SCC_UID
+                    value: "true"
+  - target:
+      kind: Deployment
+      name: console
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: console
+      spec:
+        template:
+          spec:
+            containers:
+              - name: console
+                imagePullPolicy: Always
+  - target:
+      kind: Service
+      name: console
+    patch: |-
+      - op: replace
+        path: /spec/type
+        value: ClusterIP

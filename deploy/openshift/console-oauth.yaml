@@ -1,0 +1,52 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: console
+  namespace: agent-runtime
+  annotations:
+    serviceaccounts.openshift.io/oauth-redirectreference.console: >-
+      {"kind":"OAuthRedirectReference","apiVersion":"v1","reference":{"kind":"Route","name":"console"}}
+---
+# The oauth-proxy sidecar verifies tokens and subject access.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: console-oauth-auth-delegator
+  labels:
+    app.kubernetes.io/part-of: agent-runtime
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:auth-delegator
+subjects:
+  - kind: ServiceAccount
+    name: console
+    namespace: agent-runtime
+---
+# Placeholder auth secret is intentionally not part of this overlay. Create it
+# before applying so `oc apply -k deploy/openshift` cannot overwrite a real org
+# or cookie secret with example values:
+#   oc -n agent-runtime create secret generic agent-runtime-oauth \
+#     --from-literal=org=<your-org> \
+#     --from-literal=cookie-secret=$(openssl rand -hex 16)
+# The API reads GITHUB_ORG from the same Secret.
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: console
+  namespace: agent-runtime
+  labels:
+    app.kubernetes.io/name: console
+    app.kubernetes.io/part-of: agent-runtime
+spec:
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+  to:
+    kind: Service
+    name: console
+    weight: 100
+  port:
+    targetPort: oauth
+  wildcardPolicy: None

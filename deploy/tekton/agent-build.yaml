@@ -1,0 +1,405 @@
+# Agent image build and provisioning.
+#
+# The API creates one PipelineRun per build-enabled Agent:
+#   generate -> build -> promote -> smoke -> (finally) finalize
+#
+# Tasks run under the agent-builder ServiceAccount, which can patch the Agent
+# in this namespace and read its Deployment. Tekton itself runs in
+# tekton-pipelines (kind) or openshift-pipelines (OpenShift).
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: agent-dockerfile
+  namespace: agent-builds
+  labels:
+    app.kubernetes.io/part-of: agent-runtime
+spec:
+  description: Render the per-agent Dockerfile from the template base image.
+  params:
+    - name: base-image
+      type: string
+    - name: agent
+      type: string
+    - name: build-id
+      type: string
+  workspaces:
+    - name: shared
+  steps:
+    - name: write
+      image: docker.io/library/busybox:1.36
+      script: |
+        #!/bin/sh
+        set -eu
+        # Params come from the Agent CR. They are interpolated into Dockerfile
+        # syntax, so reject anything outside an image reference or DNS label.
+        printf '%s' "$(params.base-image)" | grep -Eq '^[A-Za-z0-9._/@:-]+$' || {
+          echo "invalid base-image parameter" >&2
+          exit 1
+        }
+        printf '%s' "$(params.agent)" | grep -Eq '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$' || {
+          echo "invalid agent parameter" >&2
+          exit 1
+        }
+        printf '%s' "$(params.build-id)" | grep -Eq '^[A-Za-z0-9._-]+$' || {
+          echo "invalid build-id parameter" >&2
+          exit 1
+        }
+        cat > "$(workspaces.shared.path)/Dockerfile" <<EOF
+        FROM $(params.base-image)
+        LABEL agents.openshell.io/agent="$(params.agent)"
+        LABEL agents.openshell.io/build-id="$(params.build-id)"
+        ENV AGENT_BUILD_ID="$(params.build-id)"
+        EOF
+        cat "$(workspaces.shared.path)/Dockerfile"
+---
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: agent-image-build
+  namespace: agent-builds
+  labels:
+    app.kubernetes.io/part-of: agent-runtime
+spec:
+  description: Build and push the per-agent image with Kaniko.
+  params:
+    - name: image
+      type: string
+    - name: base-image
+      type: string
+    - name: dockerfile
+      type: string
+      default: Dockerfile
+    - name: context
+      type: string
+      default: /workspace/shared
+    - name: insecure-registry
+      type: string
+      default: "false"
+    - name: pull-insecure
+      type: string
+      default: "false"
+  workspaces:
+    - name: shared
+    - name: dockerconfig
+  steps:
+    # Supported destinations: the OpenShift internal registry (ServiceAccount
+    # token) and the unauthenticated kind registry. An authenticated external
+    # registry needs its own credential parameter/secret.
+    # Write a docker config for Kaniko; the build step reads it through
+    # DOCKER_CONFIG. This is a no-op for the insecure kind registry.
+    - name: registry-auth
+      image: docker.io/alpine/k8s:1.32.2
+      env:
+        - name: REGISTRY_HOST
+          value: image-registry.openshift-image-registry.svc:5000
+      script: |
+        #!/bin/sh
+        set -eu
+        # The kind registry is unauthenticated; do not copy the SA token for it.
+        case "$(params.image)" in
+          image-registry.openshift-image-registry.svc:5000/*) ;;
+          *) exit 0 ;;
+        esac
+        mkdir -p "$(workspaces.dockerconfig.path)/.docker"
+        token="$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)"
+        # Docker basic auth splits on the first colon; a username containing
+        # colons (system:serviceaccount:...) would be misparsed. The internal
+        # registry validates the token, not the username.
+        auth="$(printf '%s:%s' "serviceaccount" "$token" | base64 | tr -d '\n')"
+        printf '{"auths":{"%s":{"auth":"%s"}}}\n' "$REGISTRY_HOST" "$auth" > "$(workspaces.dockerconfig.path)/.docker/config.json"
+    - name: validate
+      image: docker.io/library/busybox:1.36
+      script: |
+        #!/bin/sh
+        set -eu
+        case "$(params.context)" in
+          "$(workspaces.shared.path)"|"$(workspaces.shared.path)"/*) ;;
+          *) echo "context must be under the shared workspace" >&2; exit 1 ;;
+        esac
+        case "$(params.base-image)" in
+          image-registry.openshift-image-registry.svc:5000/*|kind-registry.kube-system.svc.cluster.local:5000/*|quay.io/redhat-et/*) ;;
+          *) echo "base image must be on an approved registry" >&2; exit 1 ;;
+        esac
+        case "$(params.dockerfile)" in
+          /*|..|../*|*/../*) echo "dockerfile must be a relative path in the context" >&2; exit 1 ;;
+        esac
+        case "$(params.image)" in
+          kind-registry.kube-system.svc.cluster.local:5000/*|image-registry.openshift-image-registry.svc:5000/*) ;;
+          *) echo "output image must be on the kind or internal registry" >&2; exit 1 ;;
+        esac
+        if [ "$(params.pull-insecure)" = "true" ]; then
+          case "$(params.base-image)" in
+            kind-registry.kube-system.svc.cluster.local:5000/*|image-registry.openshift-image-registry.svc:5000/*) ;;
+            *) echo "pull TLS bypass is only allowed for the kind/internal registry" >&2; exit 1 ;;
+          esac
+        fi
+    - name: build
+      image: gcr.io/kaniko-project/executor:v1.23.2
+      workingDir: $(workspaces.shared.path)
+      env:
+        # Kaniko reads its registry credentials from DOCKER_CONFIG. This
+        # workspace is an emptyDir shared only by the auth/build steps, so the
+        # token is not left on the PVC mounted by later tasks.
+        - name: DOCKER_CONFIG
+          value: $(workspaces.dockerconfig.path)/.docker
+      args:
+        - --dockerfile=$(workspaces.shared.path)/$(params.dockerfile)
+        - --context=dir://$(params.context)
+        - --destination=$(params.image)
+        - --digest-file=$(workspaces.shared.path)/digest
+        - --insecure=$(params.insecure-registry)
+        - --skip-tls-verify=$(params.insecure-registry)
+        - --skip-tls-verify-pull=$(params.pull-insecure)
+        - --verbosity=info
+---
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: agent-promote
+  namespace: agent-builds
+  labels:
+    app.kubernetes.io/part-of: agent-runtime
+spec:
+  description: Write the built image into the Agent so the controller deploys it.
+  params:
+    - name: agent
+      type: string
+    - name: namespace
+      type: string
+    - name: image
+      type: string
+    - name: build-run
+      type: string
+  workspaces:
+    - name: shared
+  steps:
+    - name: promote
+      image: docker.io/alpine/k8s:1.32.2
+      script: |
+        #!/bin/sh
+        set -eu
+        # These values are interpolated into JSON. They are already K8s names
+        # or image references, but reject anything that would need escaping.
+        printf '%s' "$(params.agent)" | grep -Eq '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$' || {
+          echo "invalid agent parameter" >&2
+          exit 1
+        }
+        printf '%s' "$(params.namespace)" | grep -Eq '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$' || {
+          echo "invalid namespace parameter" >&2
+          exit 1
+        }
+        printf '%s' "$(params.build-run)" | grep -Eq '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$' || {
+          echo "invalid build-run parameter" >&2
+          exit 1
+        }
+        printf '%s' "$(params.image)" | grep -Eq '^[A-Za-z0-9._/@:-]+$' || {
+          echo "invalid image parameter" >&2
+          exit 1
+        }
+        digest="$(cat "$(workspaces.shared.path)/digest" 2>/dev/null || true)"
+        printf '%s' "$digest" | grep -Eq '^[A-Za-z0-9:+._=-]*$' || {
+          echo "invalid digest" >&2
+          exit 1
+        }
+        patch="{\"spec\":{\"image\":\"$(params.image)\"},\"metadata\":{\"annotations\":{"
+        patch="$patch\"agents.openshell.io/build-status\":\"provisioning\","
+        patch="$patch\"agents.openshell.io/pipeline-run\":\"$(params.build-run)\","
+        patch="$patch\"agents.openshell.io/build-digest\":\"$digest\"}}}"
+        kubectl -n "$(params.namespace)" patch agent "$(params.agent)" --type=merge -p "$patch"
+---
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: agent-smoke
+  namespace: agent-builds
+  labels:
+    app.kubernetes.io/part-of: agent-runtime
+spec:
+  description: Wait for the built image to roll out and answer a prompt.
+  params:
+    - name: agent
+      type: string
+    - name: namespace
+      type: string
+    - name: image
+      type: string
+  steps:
+    - name: smoke
+      image: docker.io/alpine/k8s:1.32.2
+      script: |
+        #!/bin/sh
+        set -eu
+        expected="$(params.image)"
+        current=""
+        i=0
+        while [ "$i" -lt 60 ]; do
+          current="$(kubectl -n "$(params.namespace)" get deployment "$(params.agent)" \
+            -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || true)"
+          if [ "$current" = "$expected" ]; then
+            break
+          fi
+          i=$((i + 1))
+          sleep 2
+        done
+        if [ "$current" != "$expected" ]; then
+          echo "deployment image is $current, want $expected" >&2
+          exit 1
+        fi
+        kubectl -n "$(params.namespace)" rollout status "deployment/$(params.agent)" --timeout=180s
+        url="http://$(params.agent).$(params.namespace).svc.cluster.local:8080/v1/chat"
+        i=0
+        while [ "$i" -lt 30 ]; do
+          code="$(curl -s --max-time 5 -o /tmp/reply -w '%{http_code}' -X POST \
+            -H 'Content-Type: application/json' \
+            -d '{"prompt":"pipeline smoke test"}' "$url" || true)"
+          if [ "$code" = "200" ]; then
+            cat /tmp/reply
+            exit 0
+          fi
+          i=$((i + 1))
+          sleep 3
+        done
+        echo "smoke test failed with HTTP $code"
+        cat /tmp/reply 2>/dev/null || true
+        exit 1
+---
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: agent-finalize
+  namespace: agent-builds
+  labels:
+    app.kubernetes.io/part-of: agent-runtime
+spec:
+  description: Record the final build status on the Agent.
+  params:
+    - name: agent
+      type: string
+    - name: namespace
+      type: string
+    - name: status
+      type: string
+  steps:
+    - name: finalize
+      image: docker.io/alpine/k8s:1.32.2
+      script: |
+        #!/bin/sh
+        set -eu
+        if [ "$(params.status)" = "Succeeded" ]; then
+          build_status=succeeded
+          message="Image built and smoke test passed"
+        else
+          build_status=failed
+          message="Build pipeline finished with $(params.status)"
+        fi
+        patch="{\"metadata\":{\"annotations\":{"
+        patch="$patch\"agents.openshell.io/build-status\":\"$build_status\","
+        patch="$patch\"agents.openshell.io/build-message\":\"$message\"}}}"
+        kubectl -n "$(params.namespace)" patch agent "$(params.agent)" --type=merge -p "$patch"
+---
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: agent-build
+  namespace: agent-builds
+  labels:
+    app.kubernetes.io/part-of: agent-runtime
+spec:
+  description: Build a per-agent image, promote it, and smoke-test the workload.
+  taskRunTemplate:
+    serviceAccountName: agent-builder
+    podTemplate:
+      labels:
+        agents.openshell.io/build-pipeline: "true"
+  params:
+    - name: agent
+      type: string
+    - name: namespace
+      type: string
+    - name: base-image
+      type: string
+    - name: output-image
+      type: string
+    - name: build-id
+      type: string
+    - name: insecure-registry
+      type: string
+      default: "false"
+    - name: pull-insecure
+      type: string
+      default: "false"
+    - name: build-run
+      type: string
+  workspaces:
+    - name: shared
+    - name: dockerconfig
+  tasks:
+    - name: generate
+      taskRef:
+        name: agent-dockerfile
+      params:
+        - name: base-image
+          value: $(params.base-image)
+        - name: agent
+          value: $(params.agent)
+        - name: build-id
+          value: $(params.build-id)
+      workspaces:
+        - name: shared
+          workspace: shared
+    - name: build
+      runAfter: [generate]
+      taskRef:
+        name: agent-image-build
+      params:
+        - name: image
+          value: $(params.output-image)
+        - name: base-image
+          value: $(params.base-image)
+        - name: insecure-registry
+          value: $(params.insecure-registry)
+        - name: pull-insecure
+          value: $(params.pull-insecure)
+      workspaces:
+        - name: shared
+          workspace: shared
+        - name: dockerconfig
+          workspace: dockerconfig
+    - name: promote
+      runAfter: [build]
+      taskRef:
+        name: agent-promote
+      params:
+        - name: agent
+          value: $(params.agent)
+        - name: namespace
+          value: $(params.namespace)
+        - name: image
+          value: $(params.output-image)
+        - name: build-run
+          value: $(params.build-run)
+      workspaces:
+        - name: shared
+          workspace: shared
+    - name: smoke
+      runAfter: [promote]
+      taskRef:
+        name: agent-smoke
+      params:
+        - name: agent
+          value: $(params.agent)
+        - name: namespace
+          value: $(params.namespace)
+        - name: image
+          value: $(params.output-image)
+  finally:
+    - name: finalize
+      taskRef:
+        name: agent-finalize
+      params:
+        - name: agent
+          value: $(params.agent)
+        - name: namespace
+          value: $(params.namespace)
+        - name: status
+          value: $(tasks.status)

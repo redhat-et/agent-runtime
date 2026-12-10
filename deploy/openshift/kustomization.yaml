@@ -1,0 +1,170 @@
+# OpenShift overlay: GitHub login through the cluster OAuth server.
+#
+# This overlay is OpenShift-ready but not exercised by the kind test loop. A
+# cluster-admin must first install the GitHub identity provider (see
+# oauth-github.yaml.example) and create the `github-oauth` secret.
+#
+# The console pod gets the OpenShift oauth-proxy sidecar. The Route terminates
+# TLS at the router (edge), the proxy listens on plain HTTP inside the cluster,
+# verifies the OpenShift session, and forwards X-Forwarded-User to nginx exactly
+# like the kind oauth2-proxy does.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../base
+  - ../openshift-common
+  - console-oauth.yaml
+images:
+  - name: localhost/agent-runtime-api:dev
+    newName: quay.io/redhat-et/agent-runtime-api
+    newTag: latest
+  - name: localhost/agent-runtime-ui:dev
+    newName: quay.io/redhat-et/agent-runtime-ui
+    newTag: latest
+patches:
+  # The demo template ships the locally loaded image; OpenShift pulls the
+  # in-cluster build of the demo workload. The control plane and UI are
+  # published by CI to quay.io/redhat-et.
+  - target:
+      kind: AgentTemplate
+      name: text-lab
+    patch: |-
+      - op: replace
+        path: /spec/image
+        value: image-registry.openshift-image-registry.svc:5000/agent-runtime/agent-demo:latest
+  - target:
+      kind: Deployment
+      name: agent-runtime-apiserver
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: agent-runtime-apiserver
+      spec:
+        template:
+          spec:
+            containers:
+              - name: apiserver
+                imagePullPolicy: Always
+                env:
+                  - name: AGENT_AUTH_DISABLED
+                    value: "false"
+                  - name: GITHUB_ORG
+                    valueFrom:
+                      secretKeyRef:
+                        name: agent-runtime-oauth
+                        key: org
+                  - name: OAUTH_SIGN_OUT_PATH
+                    value: /oauth/sign_out
+                  - name: AGENT_REGISTRY
+                    value: image-registry.openshift-image-registry.svc:5000/agent-runtime
+                  - name: AGENT_REGISTRY_INSECURE
+                    value: "true"
+                  - name: AGENT_BUILD_NAMESPACE
+                    value: agent-builds
+                  - name: AGENT_IMAGE_NAMESPACE
+                    value: agent-runtime
+  - target:
+      kind: Deployment
+      name: agent-runtime-controller
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: agent-runtime-controller
+      spec:
+        template:
+          spec:
+            containers:
+              - name: controller
+                imagePullPolicy: Always
+                env:
+                  - name: AGENT_USE_SCC_UID
+                    value: "true"
+  - target:
+      kind: Deployment
+      name: console
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: console
+      spec:
+        template:
+          spec:
+            containers:
+              - name: console
+                imagePullPolicy: Always
+  - target:
+      kind: Service
+      name: console
+    patch: |-
+      - op: replace
+        path: /spec/type
+        value: ClusterIP
+      - op: replace
+        path: /spec/ports/0/name
+        value: oauth
+      - op: replace
+        path: /spec/ports/0/port
+        value: 4180
+      - op: replace
+        path: /spec/ports/0/targetPort
+        value: oauth
+  - target:
+      kind: Deployment
+      name: console
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/automountServiceAccountToken
+        value: true
+      - op: add
+        path: /spec/template/spec/serviceAccountName
+        value: console
+      - op: add
+        path: /spec/template/spec/containers/-
+        value:
+          name: oauth-proxy
+          image: quay.io/openshift/origin-oauth-proxy:4.22
+          args:
+            - --provider=openshift
+            - --http-address=0.0.0.0:4180
+            - --upstream=http://127.0.0.1:8080/
+            - --openshift-service-account=console
+            - --cookie-secret-file=/etc/oauth/cookie-secret
+            # Any email domain is accepted only after the cluster OpenShift
+            # GitHub provider has enforced its organizations allow-list.
+            - --email-domain=*
+            - --cookie-samesite=lax
+            - --pass-user-headers
+            - --set-xauthrequest
+            - --skip-auth-regex=^/api/v1/healthz
+          ports:
+            - name: oauth
+              containerPort: 4180
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: oauth-cookie
+              mountPath: /etc/oauth
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /oauth/healthz
+              port: oauth
+              scheme: HTTP
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+      - op: add
+        path: /spec/template/spec/volumes/-
+        value:
+          name: oauth-cookie
+          secret:
+            secretName: agent-runtime-oauth
