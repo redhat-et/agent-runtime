@@ -2,12 +2,19 @@ package apiserver
 
 import (
 	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	v1alpha1 "github.com/rcook/agent-runtime-api/api/v1alpha1"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
+	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 func TestToViewRunningAgent(t *testing.T) {
@@ -86,5 +93,172 @@ func TestRelativeTime(t *testing.T) {
 		if got := relativeTime(time.Now().Add(tc.offset)); got != tc.want {
 			t.Errorf("offset %s: got %q, want %q", tc.offset, got, tc.want)
 		}
+	}
+}
+
+func TestEnsureAgentAwakeWaitsForReady(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	agent := &v1alpha1.Agent{
+		ObjectMeta: metav1.ObjectMeta{Name: "sleepy", Namespace: "ideabot"},
+		Spec: v1alpha1.AgentSpec{
+			Model:        v1alpha1.ModelSpec{Name: "m"},
+			DesiredState: v1alpha1.DesiredStateOffloaded,
+		},
+		Status: v1alpha1.AgentStatus{Phase: v1alpha1.PhaseOffloaded},
+	}
+	kube := clientfake.NewClientBuilder().
+		WithScheme(scheme).
+		WithStatusSubresource(&v1alpha1.Agent{}).
+		WithObjects(agent).
+		Build()
+	s := New(Options{Client: kube, WakeTimeout: 2 * time.Second, WakePollInterval: 5 * time.Millisecond})
+	key := types.NamespacedName{Namespace: "ideabot", Name: "sleepy"}
+
+	// Stand in for the controller: once the API records desiredState=Running,
+	// mark the workload ready.
+	controller := make(chan error, 1)
+	go func() {
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			var current v1alpha1.Agent
+			if err := kube.Get(context.Background(), key, &current); err != nil {
+				controller <- err
+				return
+			}
+			if current.Spec.DesiredState == v1alpha1.DesiredStateRunning {
+				current.Status.Phase = v1alpha1.PhaseRunning
+				current.Status.AvailableReplicas = 1
+				current.Status.ObservedGeneration = current.Generation
+				controller <- kube.Status().Update(context.Background(), &current)
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		controller <- errors.New("controller did not see desiredState=Running")
+	}()
+
+	got, err := s.ensureAgentAwake(context.Background(), key, agent)
+	if err != nil {
+		t.Fatalf("ensureAgentAwake: %v", err)
+	}
+	if got.Status.Phase != v1alpha1.PhaseRunning || got.Status.AvailableReplicas != 1 {
+		t.Fatalf("status = %#v", got.Status)
+	}
+	if err := <-controller; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestEnsureAgentAwakeTimesOutAndKeepsRunningIntent(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	agent := &v1alpha1.Agent{
+		ObjectMeta: metav1.ObjectMeta{Name: "sleepy", Namespace: "ideabot"},
+		Spec: v1alpha1.AgentSpec{
+			Model:        v1alpha1.ModelSpec{Name: "m"},
+			DesiredState: v1alpha1.DesiredStateOffloaded,
+		},
+		Status: v1alpha1.AgentStatus{Phase: v1alpha1.PhaseOffloaded},
+	}
+	kube := clientfake.NewClientBuilder().
+		WithScheme(scheme).
+		WithStatusSubresource(&v1alpha1.Agent{}).
+		WithObjects(agent).
+		Build()
+	s := New(Options{Client: kube, WakeTimeout: 30 * time.Millisecond, WakePollInterval: 5 * time.Millisecond})
+	key := types.NamespacedName{Namespace: "ideabot", Name: "sleepy"}
+
+	if _, err := s.ensureAgentAwake(context.Background(), key, agent); !errors.Is(err, errAgentWakeTimeout) {
+		t.Fatalf("error = %v, want wake timeout", err)
+	}
+	var current v1alpha1.Agent
+	if err := kube.Get(context.Background(), key, &current); err != nil {
+		t.Fatal(err)
+	}
+	if current.Spec.DesiredState != v1alpha1.DesiredStateRunning {
+		t.Fatalf("desiredState = %q, want Running", current.Spec.DesiredState)
+	}
+}
+
+func TestChatWakesOffloadedAgentAndReturnsTimeout(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	agent := &v1alpha1.Agent{
+		ObjectMeta: metav1.ObjectMeta{Name: "sleepy", Namespace: "ideabot"},
+		Spec: v1alpha1.AgentSpec{
+			Model:        v1alpha1.ModelSpec{Name: "m"},
+			DesiredState: v1alpha1.DesiredStateOffloaded,
+		},
+		Status: v1alpha1.AgentStatus{Phase: v1alpha1.PhaseOffloaded},
+	}
+	kube := clientfake.NewClientBuilder().
+		WithScheme(scheme).
+		WithStatusSubresource(&v1alpha1.Agent{}).
+		WithObjects(agent).
+		Build()
+	s := New(Options{Client: kube, WakeTimeout: 30 * time.Millisecond, WakePollInterval: 5 * time.Millisecond})
+
+	ctx := context.WithValue(context.Background(), sessionKey{}, session{Namespace: "ideabot"})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/agents/sleepy/chat", strings.NewReader(`{"prompt":"hello"}`))
+	req = req.WithContext(ctx)
+	req.SetPathValue("name", "sleepy")
+	rec := httptest.NewRecorder()
+	s.handleChat(rec, req)
+
+	if rec.Code != http.StatusGatewayTimeout {
+		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var current v1alpha1.Agent
+	if err := kube.Get(context.Background(), types.NamespacedName{Namespace: "ideabot", Name: "sleepy"}, &current); err != nil {
+		t.Fatal(err)
+	}
+	if current.Spec.DesiredState != v1alpha1.DesiredStateRunning {
+		t.Fatalf("desiredState = %q, want Running", current.Spec.DesiredState)
+	}
+}
+
+func TestChatRejectsInvalidBodyWithoutWaking(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	agent := &v1alpha1.Agent{
+		ObjectMeta: metav1.ObjectMeta{Name: "sleepy", Namespace: "ideabot"},
+		Spec: v1alpha1.AgentSpec{
+			Model:        v1alpha1.ModelSpec{Name: "m"},
+			DesiredState: v1alpha1.DesiredStateOffloaded,
+		},
+		Status: v1alpha1.AgentStatus{Phase: v1alpha1.PhaseOffloaded},
+	}
+	kube := clientfake.NewClientBuilder().
+		WithScheme(scheme).
+		WithStatusSubresource(&v1alpha1.Agent{}).
+		WithObjects(agent).
+		Build()
+	s := New(Options{Client: kube})
+
+	ctx := context.WithValue(context.Background(), sessionKey{}, session{Namespace: "ideabot"})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/agents/sleepy/chat", strings.NewReader(`{`))
+	req = req.WithContext(ctx)
+	req.SetPathValue("name", "sleepy")
+	rec := httptest.NewRecorder()
+	s.handleChat(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var current v1alpha1.Agent
+	if err := kube.Get(context.Background(), types.NamespacedName{Namespace: "ideabot", Name: "sleepy"}, &current); err != nil {
+		t.Fatal(err)
+	}
+	if current.Spec.DesiredState != v1alpha1.DesiredStateOffloaded {
+		t.Fatalf("desiredState = %q, want Offloaded", current.Spec.DesiredState)
 	}
 }

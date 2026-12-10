@@ -234,6 +234,17 @@ Deployment to 0 or 1. Restart sets the `agents.openshell.io/restarted-at`
 annotation, which is copied onto the pod template to force a rolling
 replacement.
 
+`POST /api/v1/agents/{name}/chat` treats a prompt as traffic: if the Agent is
+offloaded, the API patches `spec.desiredState` back to `Running`, polls until
+`status.availableReplicas > 0`, then proxies the prompt. The wait defaults to
+60 seconds and returns `504` if the workload does not become ready. A prompt is
+an explicit activation, so a failed or cancelled wait leaves `desiredState:
+Running`; the controller can finish the rollout and the next prompt benefits.
+Use hibernate to stop it explicitly. Invalid or oversized prompts are rejected
+before the Agent is woken. The console proxy and OpenShift Route allow 120s,
+covering the 60s wake, the 20s prompt proxy and overhead. The controller emits
+the normal `Resumed` Event, so the activity feed shows the transition.
+
 ## Quarantine
 
 `spec.desiredState: Quarantined` is the containment state. The controller:
@@ -279,7 +290,7 @@ Served on `:8080`, same-origin behind the console at `/api/v1`.
 | POST | `/api/v1/agents/{name}/quarantine` | quarantine an agent (operator) |
 | POST | `/api/v1/agents/{name}/violations` | report a violation (runtime hook) |
 | POST | `/api/v1/agents/{name}/release` | clear quarantine and restore the workload |
-| POST | `/api/v1/agents/{name}/chat` | proxy a prompt to the agent Service |
+| POST | `/api/v1/agents/{name}/chat` | wake an offloaded agent, then proxy a prompt |
 | GET | `/api/v1/activity` | Kubernetes Events mapped to feed items |
 | GET | `/api/v1/catalog` | list AgentTemplates with usage counts |
 | GET | `/api/v1/catalog/{name}` | one catalog entry |
@@ -309,8 +320,11 @@ it the Agent runs the template image directly.
 
 `template` and `policy` are required. Model, isolation and TTL fall back to the
 template defaults when omitted. Egress is derived from the selected policy, so
-the request cannot widen it. `chat` returns the agent's JSON verbatim and fails
-with 409 while the agent is offloaded or quarantined.
+the request cannot widen it. `chat` returns the agent's JSON verbatim. A
+quarantined or not-yet-ready agent returns 409; an offloaded agent is woken by
+the prompt, and the request waits up to 60 seconds for a ready replica before
+proxying. A second prompt or lifecycle action for the same Agent returns 409
+while the prompt is in flight.
 
 ## RBAC
 
@@ -491,8 +505,9 @@ repository root unless a step says otherwise.
   authentication, matching the rest of the POC API. Anything that can reach the
   API can quarantine an agent or release one. Put it behind the OAuth proxy and
   a per-agent credential before production use.
-- **Idle offload is declarative only.** `idleOffloadAfter` is stored and shown
-  but no idle timer scales the workload yet.
+- **Idle offload has no background timer.** `idleOffloadAfter` is stored and
+  shown, but offload is still explicit (`hibernate` or `desiredState`). The
+  first prompt wakes an offloaded Agent; there is no inactivity watcher yet.
 - **The demo agent is not an LLM.** `text-lab` transforms text deterministically
   so the round trip is reproducible without provider credentials. The Agent
   spec still carries the model fields a real runtime would use.
