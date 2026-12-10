@@ -27,7 +27,9 @@ data:
       proxy_set_header X-Forwarded-Email $http_x_forwarded_email;
       proxy_set_header X-Auth-Request-User $http_x_auth_request_user;
       proxy_pass http://agent-runtime-api.agent-runtime.svc.cluster.local:8080;
-      proxy_read_timeout 30s;
+      # A prompt may wait for an offloaded agent to wake (60s) before the
+      # 20s agent request starts, so the console proxy must outlive both.
+      proxy_read_timeout 120s;
     }
 ---
 apiVersion: apps/v1

@@ -63,9 +63,10 @@ its drawer, and appends a creation event to the activity feed and overview.
 
 ## Meeting-notes mapping
 
-- **Agent lifecycle** — inactive agents can be offloaded to a snapshot and
-  resumed on demand; the agent drawer exposes hibernate/resume and the wizard can
-  opt into idle offload after 15 minutes.
+- **Agent lifecycle** — inactive agents can be offloaded to zero replicas. The
+  first playground prompt wakes an offloaded agent automatically; the agent
+  drawer exposes hibernate/resume and the wizard stores an idle-offload
+  preference.
 - **Sandbox execution** — the OpenShell gateway is deployed in the cluster and
   the console probes it. A selected `SandboxPolicy` is a real OpenShell v1
   policy document; the controller enforces the Kubernetes-expressible subset

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -38,6 +39,94 @@ var (
 	pipelineRunGVR = schema.GroupVersionResource{Group: "tekton.dev", Version: "v1", Resource: "pipelineruns"}
 	taskRunGVR     = schema.GroupVersionResource{Group: "tekton.dev", Version: "v1", Resource: "taskruns"}
 )
+
+const (
+	// defaultWakeTimeout bounds how long a prompt waits for an offloaded
+	// agent to scale back to a ready replica.
+	defaultWakeTimeout = 60 * time.Second
+	// defaultWakePollInterval is how often the wake path re-reads the Agent.
+	defaultWakePollInterval = 500 * time.Millisecond
+	// agentRequestTimeout bounds the prompt proxy once the agent is ready.
+	agentRequestTimeout = 20 * time.Second
+)
+
+// promptGuard is a server-side admission flag for one Agent. A prompt sets the
+// flag before waking and releases it after the proxy; lifecycle handlers hold
+// the mutex only for their short update and return 409 while the flag is set.
+// No lock is held across the wake wait or the outbound request.
+type promptGuard struct {
+	mu    sync.Mutex
+	until time.Time
+}
+
+func (s *Server) promptGuard(namespace, name string) *promptGuard {
+	value, _ := s.promptGuards.LoadOrStore(namespace+"/"+name, &promptGuard{})
+	return value.(*promptGuard)
+}
+
+func (g *promptGuard) tryAcquire(ttl time.Duration) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if time.Now().Before(g.until) {
+		return false
+	}
+	g.until = time.Now().Add(ttl)
+	return true
+}
+
+func (g *promptGuard) release() {
+	g.mu.Lock()
+	g.until = time.Time{}
+	g.mu.Unlock()
+}
+
+// beginLifecycle locks the guard for a lifecycle update and reports whether a
+// prompt currently owns the Agent.
+func (g *promptGuard) beginLifecycle() bool {
+	g.mu.Lock()
+	return time.Now().Before(g.until)
+}
+
+func (g *promptGuard) endLifecycle() { g.mu.Unlock() }
+
+// errAgentWakeTimeout means the Agent stayed offloaded or unavailable for the
+// whole wake window.
+var errAgentWakeTimeout = errors.New("agent did not become ready in time")
+
+// agentNotReadyError is a conflict the chat handler can return verbatim.
+type agentNotReadyError struct {
+	reason string
+}
+
+func (e *agentNotReadyError) Error() string { return e.reason }
+
+// buildSucceeded reports whether a build-enabled Agent has passed its pipeline
+// smoke test. Agents that do not build are always ready by this measure.
+func buildSucceeded(agent *v1alpha1.Agent) bool {
+	if agent.Spec.Build == nil || !agent.Spec.Build.Enabled {
+		return true
+	}
+	status := agent.Status.BuildPhase
+	if status == "" {
+		status = agent.Annotations[v1alpha1.BuildStatusAnnotation]
+	}
+	return status == v1alpha1.BuildStatusSucceeded
+}
+
+// agentReadyForChat requires status to have observed the current spec. That
+// keeps a stale available replica from the pre-offload revision out of the
+// prompt path while the controller applies desiredState=Running.
+func desiredRunning(agent *v1alpha1.Agent) bool {
+	return agent.Spec.DesiredState == "" || agent.Spec.DesiredState == v1alpha1.DesiredStateRunning
+}
+
+func agentReadyForChat(agent *v1alpha1.Agent) bool {
+	return desiredRunning(agent) &&
+		agent.Status.Phase == v1alpha1.PhaseRunning &&
+		agent.Status.AvailableReplicas > 0 &&
+		agent.Status.ObservedGeneration == agent.Generation &&
+		buildSucceeded(agent)
+}
 
 // Options configures the API server.
 type Options struct {
@@ -74,6 +163,12 @@ type Options struct {
 	GitHubToken string
 	// GitHubAPI overrides the GitHub API base URL for GitHub Enterprise.
 	GitHubAPI string
+	// WakeTimeout bounds how long a chat request waits for an offloaded Agent
+	// to become ready. It defaults to 60 seconds.
+	WakeTimeout time.Duration
+	// WakePollInterval controls how often the wake path re-reads the Agent.
+	// It defaults to 500 milliseconds.
+	WakePollInterval time.Duration
 }
 
 // Server serves the REST API.
@@ -95,6 +190,9 @@ type Server struct {
 	org              string
 	githubToken      string
 	githubAPI        string
+	wakeTimeout      time.Duration
+	wakePollInterval time.Duration
+	promptGuards     sync.Map
 	provisioned      sync.Map
 	provisionMu      sync.Mutex
 	namespaceCache   sync.Map
@@ -105,13 +203,21 @@ func New(opts Options) *Server {
 	if opts.Logger == nil {
 		opts.Logger = slog.Default()
 	}
+	wakeTimeout := opts.WakeTimeout
+	if wakeTimeout <= 0 {
+		wakeTimeout = defaultWakeTimeout
+	}
+	wakePollInterval := opts.WakePollInterval
+	if wakePollInterval <= 0 {
+		wakePollInterval = defaultWakePollInterval
+	}
 	s := &Server{
 		client:           opts.Client,
 		dynamic:          opts.Dynamic,
 		namespace:        opts.Namespace,
 		log:              opts.Logger,
 		mux:              http.NewServeMux(),
-		http:             &http.Client{Timeout: 20 * time.Second},
+		http:             &http.Client{Timeout: agentRequestTimeout},
 		openShellAddr:    opts.OpenShellAddr,
 		registry:         strings.TrimSuffix(opts.Registry, "/"),
 		registryInsecure: opts.RegistryInsecure,
@@ -123,6 +229,8 @@ func New(opts Options) *Server {
 		org:              opts.Org,
 		githubToken:      opts.GitHubToken,
 		githubAPI:        firstNonEmpty(opts.GitHubAPI, "https://api.github.com"),
+		wakeTimeout:      wakeTimeout,
+		wakePollInterval: wakePollInterval,
 	}
 	if s.buildNamespace == "" {
 		s.buildNamespace = "agent-builds"
@@ -725,6 +833,13 @@ func (s *Server) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
 	if agent == nil {
 		return
 	}
+	guard := s.promptGuard(agent.Namespace, agent.Name)
+	if guard.beginLifecycle() {
+		guard.endLifecycle()
+		writeError(w, http.StatusConflict, "a prompt is in progress; retry")
+		return
+	}
+	defer guard.endLifecycle()
 	if s.dynamic != nil && s.buildNamespace != "" {
 		// The PipelineRun cannot be owned across namespaces, so remove every
 		// run whose labels identify this Agent. The annotation is user-writable
@@ -732,7 +847,18 @@ func (s *Server) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
 		s.deleteBuildRuns(r.Context(), agent)
 	}
 	policy := metav1.DeletePropagationBackground
-	if err := s.client.Delete(r.Context(), agent, &client.DeleteOptions{PropagationPolicy: &policy}); err != nil {
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		current := &v1alpha1.Agent{}
+		if err := s.client.Get(r.Context(), types.NamespacedName{Namespace: agent.Namespace, Name: agent.Name}, current); err != nil {
+			return err
+		}
+		rv := current.ResourceVersion
+		return s.client.Delete(r.Context(), current, &client.DeleteOptions{
+			PropagationPolicy: &policy,
+			Preconditions:     &metav1.Preconditions{ResourceVersion: &rv},
+		})
+	})
+	if err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -803,8 +929,16 @@ func (s *Server) handleQuarantine(w http.ResponseWriter, r *http.Request) {
 	}
 
 	name := r.PathValue("name")
+	namespace := namespaceFor(r.Context())
+	guard := s.promptGuard(namespace, name)
+	if guard.beginLifecycle() {
+		guard.endLifecycle()
+		writeError(w, http.StatusConflict, "a prompt is in progress; retry")
+		return
+	}
+	defer guard.endLifecycle()
 	agent := &v1alpha1.Agent{}
-	key := types.NamespacedName{Namespace: namespaceFor(r.Context()), Name: name}
+	key := types.NamespacedName{Namespace: namespace, Name: name}
 	now := time.Now().UTC().Format(time.RFC3339)
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		if err := s.client.Get(r.Context(), key, agent); err != nil {
@@ -832,8 +966,16 @@ func (s *Server) handleQuarantine(w http.ResponseWriter, r *http.Request) {
 // image are unchanged, so the agent resumes under the same revision.
 func (s *Server) handleRelease(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
+	namespace := namespaceFor(r.Context())
+	guard := s.promptGuard(namespace, name)
+	if guard.beginLifecycle() {
+		guard.endLifecycle()
+		writeError(w, http.StatusConflict, "a prompt is in progress; retry")
+		return
+	}
+	defer guard.endLifecycle()
 	agent := &v1alpha1.Agent{}
-	key := types.NamespacedName{Namespace: namespaceFor(r.Context()), Name: name}
+	key := types.NamespacedName{Namespace: namespace, Name: name}
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		if err := s.client.Get(r.Context(), key, agent); err != nil {
 			return err
@@ -926,8 +1068,16 @@ func (s *Server) handleActivity(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) setDesiredState(w http.ResponseWriter, r *http.Request, state v1alpha1.DesiredState) {
 	name := r.PathValue("name")
+	namespace := namespaceFor(r.Context())
+	guard := s.promptGuard(namespace, name)
+	if guard.beginLifecycle() {
+		guard.endLifecycle()
+		writeError(w, http.StatusConflict, "a prompt is in progress; retry")
+		return
+	}
+	defer guard.endLifecycle()
 	agent := &v1alpha1.Agent{}
-	key := types.NamespacedName{Namespace: namespaceFor(r.Context()), Name: name}
+	key := types.NamespacedName{Namespace: namespace, Name: name}
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		if err := s.client.Get(r.Context(), key, agent); err != nil {
 			return err
@@ -1352,30 +1502,158 @@ func (s *Server) policiesByName(ctx context.Context) (map[string]*v1alpha1.Sandb
 	return out, nil
 }
 
+// wakeWindow returns the configured wake budget.
+func (s *Server) wakeWindow() time.Duration {
+	timeout := s.wakeTimeout
+	if timeout <= 0 {
+		timeout = defaultWakeTimeout
+	}
+	return timeout
+}
+
+// ensureAgentAwake records the Running intent and waits for readiness. It is a
+// convenience for callers that do not need to release a lease between the two
+// phases.
+func (s *Server) ensureAgentAwake(ctx context.Context, key types.NamespacedName, agent *v1alpha1.Agent) (*v1alpha1.Agent, error) {
+	deadline := time.Now().Add(s.wakeWindow())
+	awake, err := s.wakeAgent(ctx, key, agent)
+	if err != nil {
+		return awake, err
+	}
+	return s.waitAgentAwake(ctx, deadline, key)
+}
+
+// wakeAgent turns an offloaded Agent back into a running one. The controller
+// owns the scale-up; this only records the intent. The patch is a
+// compare-and-swap on resourceVersion so a concurrent quarantine or offload is
+// re-read instead of being overwritten.
+func (s *Server) wakeAgent(ctx context.Context, key types.NamespacedName, agent *v1alpha1.Agent) (*v1alpha1.Agent, error) {
+	if agent.Spec.DesiredState != v1alpha1.DesiredStateOffloaded &&
+		agent.Status.Phase != v1alpha1.PhaseOffloaded {
+		if !agentReadyForChat(agent) {
+			return agent, &agentNotReadyError{reason: "agent is not ready yet; retry"}
+		}
+		return agent, nil
+	}
+
+	initialGeneration := agent.Generation
+	var updated v1alpha1.Agent
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		if err := s.client.Get(ctx, key, &updated); err != nil {
+			return err
+		}
+		if updated.Generation != initialGeneration {
+			return &agentNotReadyError{reason: "agent lifecycle changed; retry"}
+		}
+		if updated.Spec.DesiredState == v1alpha1.DesiredStateQuarantined ||
+			updated.Status.Phase == v1alpha1.PhaseQuarantined {
+			return &agentNotReadyError{reason: "agent is quarantined; release it before sending prompts"}
+		}
+		patch := []byte(fmt.Sprintf(
+			`[{"op":"test","path":"/metadata/resourceVersion","value":%q},`+
+				`{"op":"add","path":"/spec/desiredState","value":%q}]`,
+			updated.ResourceVersion, v1alpha1.DesiredStateRunning))
+		return s.client.Patch(ctx, &updated, client.RawPatch(types.JSONPatchType, patch))
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := s.client.Get(ctx, key, &updated); err != nil {
+		return nil, err
+	}
+	return &updated, nil
+}
+
+// waitAgentAwake polls until the Agent is ready or the wake deadline expires.
+// A failed wake leaves the Running intent in place: the prompt was explicit
+// activation, and the controller may still finish the rollout.
+func (s *Server) waitAgentAwake(ctx context.Context, deadline time.Time, key types.NamespacedName) (*v1alpha1.Agent, error) {
+	poll := s.wakePollInterval
+	if poll <= 0 {
+		poll = defaultWakePollInterval
+	}
+	for {
+		var latest v1alpha1.Agent
+		if err := s.client.Get(ctx, key, &latest); err != nil {
+			return nil, err
+		}
+		if latest.Spec.DesiredState == v1alpha1.DesiredStateQuarantined ||
+			latest.Status.Phase == v1alpha1.PhaseQuarantined {
+			return &latest, &agentNotReadyError{reason: "agent is quarantined; release it before sending prompts"}
+		}
+		if !desiredRunning(&latest) {
+			return &latest, &agentNotReadyError{reason: "agent lifecycle changed; retry"}
+		}
+		if latest.Spec.Build != nil && latest.Spec.Build.Enabled {
+			if latest.Status.BuildPhase == v1alpha1.BuildStatusFailed ||
+				latest.Annotations[v1alpha1.BuildStatusAnnotation] == v1alpha1.BuildStatusFailed {
+				return &latest, &agentNotReadyError{reason: "agent build failed; check the pipeline before sending prompts"}
+			}
+		}
+		if agentReadyForChat(&latest) {
+			return &latest, nil
+		}
+		if time.Now().After(deadline) {
+			return &latest, errAgentWakeTimeout
+		}
+		wait := poll
+		if remaining := time.Until(deadline); remaining < wait {
+			wait = remaining
+		}
+		if wait <= 0 {
+			return &latest, errAgentWakeTimeout
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			return &latest, ctx.Err()
+		case <-timer.C:
+		}
+	}
+}
+
 // handleChat proxies a prompt to the agent's Service. This is what makes the
 // playground real: the browser talks to the API, the API talks to the pod.
+// An offloaded Agent is woken by the request itself: chat is traffic, and the
+// proposal treats traffic-triggered restoration as the way to avoid paying for
+// idle replicas. The request waits for Ready before it is proxied.
 func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	agent := s.get(w, r)
 	if agent == nil {
-		return
-	}
-	if agent.Spec.DesiredState == v1alpha1.DesiredStateOffloaded || agent.Status.Phase == v1alpha1.PhaseOffloaded {
-		writeError(w, http.StatusConflict, "agent is offloaded; resume it before sending prompts")
 		return
 	}
 	if agent.Spec.DesiredState == v1alpha1.DesiredStateQuarantined || agent.Status.Phase == v1alpha1.PhaseQuarantined {
 		writeError(w, http.StatusConflict, "agent is quarantined; release it before sending prompts")
 		return
 	}
-	if agent.Status.Phase == v1alpha1.PhaseBuilding || agent.Status.Phase == v1alpha1.PhaseProvisioning {
+	offloaded := agent.Spec.DesiredState == v1alpha1.DesiredStateOffloaded ||
+		agent.Status.Phase == v1alpha1.PhaseOffloaded
+	if !offloaded && (agent.Status.Phase == v1alpha1.PhaseBuilding || agent.Status.Phase == v1alpha1.PhaseProvisioning) {
 		writeError(w, http.StatusConflict, "agent image is still building; wait for the pipeline smoke test")
 		return
 	}
-	if agent.Status.Phase == v1alpha1.PhaseError && agent.Annotations[v1alpha1.BuildStatusAnnotation] == v1alpha1.BuildStatusFailed {
+	if agent.Spec.Build != nil && agent.Spec.Build.Enabled &&
+		(agent.Status.BuildPhase == v1alpha1.BuildStatusFailed ||
+			agent.Annotations[v1alpha1.BuildStatusAnnotation] == v1alpha1.BuildStatusFailed) {
 		writeError(w, http.StatusConflict, "agent build failed; check the pipeline before sending prompts")
 		return
 	}
+	if !offloaded && !buildSucceeded(agent) {
+		writeError(w, http.StatusConflict, "agent image is still building; wait for the pipeline smoke test")
+		return
+	}
+	if !offloaded && !agentReadyForChat(agent) {
+		writeError(w, http.StatusConflict, "agent is not ready yet; wait for it to start")
+		return
+	}
 
+	key := types.NamespacedName{Namespace: agent.Namespace, Name: agent.Name}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid body: "+err.Error())
@@ -1396,8 +1674,76 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Admit the prompt before the wake so lifecycle mutations return 409 for
+	// the whole wake-and-proxy window. The guard is server-side and does not
+	// hold a mutex across the wait or the outbound request.
+	guard := s.promptGuard(agent.Namespace, agent.Name)
+	if !guard.tryAcquire(s.wakeWindow() + agentRequestTimeout + 30*time.Second) {
+		writeError(w, http.StatusConflict, "a prompt is already in progress; retry")
+		return
+	}
+	defer guard.release()
+
+	if offloaded {
+		timeout := s.wakeTimeout
+		if timeout <= 0 {
+			timeout = defaultWakeTimeout
+		}
+		wakeDeadline := time.Now().Add(timeout)
+		wakeCtx, cancel := context.WithDeadline(r.Context(), wakeDeadline)
+		agent, err = s.wakeAgent(wakeCtx, key, agent)
+		if err == nil {
+			agent, err = s.waitAgentAwake(wakeCtx, wakeDeadline, key)
+		}
+		cancel()
+		if err != nil {
+			var notReady *agentNotReadyError
+			switch {
+			case errors.As(err, &notReady):
+				writeError(w, http.StatusConflict, notReady.reason)
+			case errors.Is(err, errAgentWakeTimeout), errors.Is(err, context.DeadlineExceeded):
+				writeError(w, http.StatusGatewayTimeout, "agent did not become ready in time; try again")
+			case errors.Is(err, context.Canceled):
+				if r.Context().Err() != nil {
+					return
+				}
+				writeError(w, http.StatusGatewayTimeout, "agent did not become ready in time; try again")
+			case apierrors.IsNotFound(err):
+				writeError(w, http.StatusNotFound, "agent not found")
+			case apierrors.IsConflict(err):
+				writeError(w, http.StatusConflict, "agent lifecycle changed; retry")
+			default:
+				s.fail(w, err)
+			}
+			return
+		}
+		if !agentReadyForChat(agent) {
+			writeError(w, http.StatusConflict, "agent is not ready yet; retry")
+			return
+		}
+	}
+
+	// Re-read after the upload (and wake) so a concurrent offload/quarantine
+	// cannot send work to an Agent that is no longer ready.
+	var current v1alpha1.Agent
+	if err := s.client.Get(r.Context(), key, &current); err != nil {
+		if apierrors.IsNotFound(err) {
+			writeError(w, http.StatusNotFound, "agent not found")
+			return
+		}
+		s.fail(w, err)
+		return
+	}
+	if !desiredRunning(&current) || !agentReadyForChat(&current) {
+		writeError(w, http.StatusConflict, "agent is not ready yet; retry")
+		return
+	}
+	agent = &current
+
+	// The wake is bounded by WakeTimeout; the prompt gets its full request
+	// window after Ready. The console proxy and Route allow both phases.
 	url := fmt.Sprintf("http://%s.%s.svc.cluster.local:%d/v1/chat", agent.Name, agent.Namespace, 8080)
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), agentRequestTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
@@ -1441,7 +1787,14 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "already exists")
 	case apierrors.IsInvalid(err):
 		writeError(w, http.StatusBadRequest, err.Error())
+	case apierrors.IsConflict(err):
+		writeError(w, http.StatusConflict, "conflict; retry")
 	default:
+		var notReady *agentNotReadyError
+		if errors.As(err, &notReady) {
+			writeError(w, http.StatusConflict, notReady.reason)
+			return
+		}
 		s.log.Error("request failed", "error", err)
 		writeError(w, http.StatusInternalServerError, "internal error")
 	}

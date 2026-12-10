@@ -39,6 +39,10 @@ metadata:
   labels:
     app.kubernetes.io/name: console
     app.kubernetes.io/part-of: agent-runtime
+  annotations:
+    # Keep the edge connection alive while an offloaded agent wakes and the
+    # prompt runs; the API waits up to 60s for Ready before proxying.
+    haproxy.router.openshift.io/timeout: 120s
 spec:
   tls:
     termination: edge

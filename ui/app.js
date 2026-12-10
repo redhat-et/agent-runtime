@@ -1291,6 +1291,8 @@
       return;
     }
 
+    // The API performs the desiredState=Running wake and the readiness wait;
+    // the browser must not patch the Agent directly.
     API.chat(pg.agent, text)
       .then((res) => {
         if (state.playground !== pg || pg.run !== run) return;
@@ -1312,7 +1314,12 @@
         if (state.playground !== pg || pg.run !== run) return;
         pg.messages.push({ role: 'error', text: String(err && err.message ? err.message : err) });
       })
-      .finally(finish);
+      .finally(() => {
+        finish();
+        if (state.playground !== pg || pg.run !== run) return;
+        // The API may have woken the Agent; refresh the authoritative row.
+        refreshLive({ quiet: true }).catch(() => {});
+      });
   }
 
   function renderPlayground() {
@@ -1336,7 +1343,7 @@
 
     const typing = pg.pending
       ? '<div class="pg-msg"><span class="avatar avatar--agent" aria-hidden="true">A</span>' +
-        '<div class="pg-typing" aria-label="Agent is thinking"><span></span><span></span><span></span></div></div>'
+        '<div class="pg-typing" aria-label="Agent is working"><span></span><span></span><span></span></div></div>'
       : '';
 
     const chat = '<div class="pf-v6-c-card playground-chat"><div class="pf-v6-c-card__title">' +
@@ -1351,8 +1358,9 @@
       '<div class="pg-composer">' +
       '<textarea class="pg-input" id="pg-input" rows="2" placeholder="Ask the agent to do something…" aria-label="Prompt">' + esc(pg.draft) + '</textarea>' +
       '<button class="pf-v6-c-button pf-m-primary" type="button" data-action="pg-send"' + (pg.pending ? ' disabled' : '') + '>' +
-      '<span class="pf-v6-c-button__text">' + (pg.pending ? 'Running…' : 'Send') + '</span></button></div>' +
-      '<div class="muted pg-hint">Enter sends · Shift+Enter adds a line · prompts go through the API to the agent Service</div>' +
+      '<span class="pf-v6-c-button__text">' + (pg.pending ? 'Waiting…' : 'Send') + '</span></button></div>' +
+      '<div class="muted pg-hint">Enter sends · Shift+Enter adds a line' +
+      (selected ? ' · offloaded agents wake on the first prompt' : '') + '</div>' +
       '</div></div>';
 
     const templateInfo = selected
@@ -1382,7 +1390,7 @@
       '<dl class="pf-v6-c-description-list pf-m-compact">' +
       osDl('Sandbox', 'OpenShell · deny-all egress') +
       osDl('Routing', 'API → Service → pod') +
-      osDl('Idle offload', 'after 15m') +
+      osDl('Idle offload', 'after 15m · wakes on prompt') +
       '</dl>' +
       '<div class="pg-setup-actions">' +
       '<button class="pf-v6-c-button pf-m-secondary pf-m-small" type="button" data-action="pg-clear">' +
