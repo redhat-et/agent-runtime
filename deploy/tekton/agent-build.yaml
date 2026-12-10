@@ -308,9 +308,6 @@ spec:
   description: Build a per-agent image, promote it, and smoke-test the workload.
   taskRunTemplate:
     serviceAccountName: agent-builder
-    podTemplate:
-      labels:
-        agents.openshell.io/build-pipeline: "true"
   params:
     - name: agent
       type: string

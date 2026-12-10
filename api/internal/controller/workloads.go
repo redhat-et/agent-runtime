@@ -305,15 +305,15 @@ func buildNetworkPolicy(agent *v1alpha1.Agent, policy *resolvedPolicy) *networki
 					MatchLabels: map[string]string{"app.kubernetes.io/name": "agent-runtime-apiserver"},
 				},
 			},
-			// Only the Tekton pipeline pods (generate/build/promote/smoke)
-			// run in agent-builds; the PipelineRun podTemplate stamps this
-			// label.
+			// Only the agent-build pipeline pods (generate/build/promote/
+			// smoke) run in agent-builds. Tekton stamps its own pipeline
+			// label, which v1 pod templates cannot add custom labels to.
 			{
 				NamespaceSelector: &metav1.LabelSelector{
 					MatchLabels: map[string]string{"kubernetes.io/metadata.name": "agent-builds"},
 				},
 				PodSelector: &metav1.LabelSelector{
-					MatchLabels: map[string]string{"agents.openshell.io/build-pipeline": "true"},
+					MatchLabels: map[string]string{"tekton.dev/pipeline": "agent-build"},
 				},
 			},
 		},
