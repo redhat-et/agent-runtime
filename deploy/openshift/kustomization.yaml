@@ -54,6 +54,20 @@ patches:
                       secretKeyRef:
                         name: agent-runtime-oauth
                         key: org
+                  # Optional: required only for the Overview access panel's
+                  # org-membership check. Login itself is enforced by the
+                  # cluster GitHub provider.
+                  - name: GITHUB_TOKEN
+                    valueFrom:
+                      secretKeyRef:
+                        name: agent-runtime-oauth
+                        key: github-token
+                        optional: true
+                  # OpenShift installs the cluster trust bundle in every
+                  # namespace. The API needs it when cluster egress proxies
+                  # GitHub API calls with a private CA.
+                  - name: SSL_CERT_FILE
+                    value: /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem
                   - name: OAUTH_SIGN_OUT_PATH
                     value: /oauth/sign_out
                   - name: AGENT_REGISTRY
@@ -64,6 +78,17 @@ patches:
                     value: agent-builds
                   - name: AGENT_IMAGE_NAMESPACE
                     value: agent-runtime
+                volumeMounts:
+                  - name: trusted-ca
+                    mountPath: /etc/pki/ca-trust/extracted/pem
+                    readOnly: true
+            volumes:
+              - name: trusted-ca
+                configMap:
+                  name: config-trusted-cabundle
+                  items:
+                    - key: ca-bundle.crt
+                      path: tls-ca-bundle.pem
   - target:
       kind: Deployment
       name: agent-runtime-controller
