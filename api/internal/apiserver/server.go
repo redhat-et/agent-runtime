@@ -1180,11 +1180,13 @@ func (s *Server) startBuild(ctx context.Context, agent *v1alpha1.Agent, runName 
 			"pipelineRef": map[string]interface{}{"name": "agent-build"},
 			"taskRunTemplate": map[string]interface{}{
 				"serviceAccountName": "agent-builder",
-			},
-			// The workload NetworkPolicy admits only these build pods, not
-			// every pod that happens to run in agent-builds.
-			"podTemplate": map[string]interface{}{
-				"labels": map[string]string{"agents.openshell.io/build-pipeline": "true"},
+				// The workload NetworkPolicy admits only these build pods, not
+				// every pod that happens to run in agent-builds. Tekton v1
+				// reads podTemplate from taskRunTemplate, not from the top
+				// level of the PipelineRun spec.
+				"podTemplate": map[string]interface{}{
+					"labels": map[string]string{"agents.openshell.io/build-pipeline": "true"},
+				},
 			},
 			"params": params,
 			"workspaces": []interface{}{
