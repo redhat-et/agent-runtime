@@ -129,6 +129,9 @@ patches:
           args:
             - --provider=openshift
             - --http-address=0.0.0.0:4180
+            # The Route terminates TLS at the router. Disable oauth-proxy's
+            # default HTTPS listener, which otherwise requires a serving cert.
+            - --https-address=
             - --upstream=http://127.0.0.1:8080/
             - --openshift-service-account=console
             - --cookie-secret-file=/etc/oauth/cookie-secret
